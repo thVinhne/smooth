@@ -1,4 +1,5 @@
 //! A new version: what is new in it, and the button that brings it.
+//! In this build nothing is brought: see `CUSTOM.md`.
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
@@ -13,6 +14,8 @@ const HEAD: f32 = 46.0;
 const FOOT: f32 = 38.0;
 /// The notes scroll when there are more than fit in here.
 const NOTES: f32 = 280.0;
+/// Off in this build: the official release would overwrite what was changed here. New versions are still told.
+const SELF_INSTALL: bool = false;
 
 /// Each note with its place in a column of this width, and the height of them all.
 fn places<'a>(sh: &Shared, r: &'a Release, w: f32) -> (Vec<(&'a Note, Rect)>, f32) {
@@ -111,7 +114,7 @@ pub fn draw(ui: &mut Ui) {
         ui.button(foot.cut_right(w), None, label, kind, act);
         foot.cut_right(6.0);
     };
-    if newer {
+    if newer && SELF_INSTALL {
         last(if matches!(u.stage, Stage::Failed(_)) { tr("Try again") } else { tr("Update now") }, Kind::Primary, Act::Update);
         last(tr("Not now"), Kind::Quiet, Act::Close);
     } else {
