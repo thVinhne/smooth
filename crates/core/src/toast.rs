@@ -268,56 +268,10 @@ pub(crate) fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Who a notification is from, as the home panel sorts them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    /// Windows itself and what comes with it.
-    Windows,
-    /// Programs that work for the user by themselves.
-    Agents,
-    Others,
-}
-impl Family {
-    pub const ALL: [Family; 3] = [Family::Windows, Family::Agents, Family::Others];
-
-    /// `website`: a browser passes it on, and it is not from the program at all.
-    pub fn of(app: &str, aumid: &str, website: bool) -> Family {
-        if website {
-            return Family::Others;
-        }
-        const AGENTS: [&str; 11] = ["claude", "chatgpt", "codex", "copilot", "cursor", "gemini", "opencode", "openchamber", "antigravity", "windsurf", "orca"];
-        let (name, id) = (app.to_lowercase(), aumid.to_lowercase());
-        if name.split(|c: char| !c.is_alphanumeric()).any(|w| AGENTS.contains(&w)) || name.starts_with("t3 code") {
-            return Family::Agents;
-        }
-        const WINDOWS: [&str; 5] = ["windows.", "microsoft.windows", "microsoft.screensketch", "microsoft.sechealthui", "microsoft.skydrive"];
-        if id.contains("_cw5n1h2txyewy") || WINDOWS.iter().any(|w| id.starts_with(w)) {
-            Family::Windows
-        } else {
-            Family::Others
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn senders_are_of_three_kinds() {
-        let of = |app, aumid| Family::of(app, aumid, false);
-        assert_eq!(of("Settings", "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"), Family::Windows);
-        assert_eq!(of("Windows Security", "Windows.SystemToast.SecurityAndMaintenance"), Family::Windows);
-        assert_eq!(of("Snipping Tool", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App"), Family::Windows);
-        assert_eq!(of("Claude", "Claude_pzs8sxrjxfjjc!Claude"), Family::Agents);
-        assert_eq!(of("GitHub Copilot", "x"), Family::Agents);
-        assert_eq!(of("T3 Code (Alpha)", "x"), Family::Agents);
-        assert_eq!(of("Copilot", "Microsoft.Copilot_8wekyb3d8bbwe!App"), Family::Agents);
-        assert_eq!(of("Zalo", "com.vng.zalo"), Family::Others);
-        assert_eq!(of("Visual Studio Code", "Microsoft.VisualStudioCode"), Family::Others);
-        assert_eq!(of("Claudette", "x"), Family::Others, "whole words only");
-        assert_eq!(Family::of("Claude", "Chrome", true), Family::Others, "a website is not the program");
-    }
     #[test]
     fn comments_are_not_visible_notification_text() {
         let xml = "<toast><visual><binding template=\"ToastGeneric\"><!-- <text>not visible</text> --><text>Real message</text><!-- </visual> --><text>Second line</text></binding></visual></toast>";

@@ -369,10 +369,24 @@ impl App {
                 self.st.kept = kept;
                 self.dirty |= topic::VIEW;
             }
-            Act::From(family) => {
-                self.st.from = Some(family);
-                self.st.unfolded = None;
+            Act::Mine(mine) => {
+                self.st.mine = Some(mine);
                 self.dirty |= topic::VIEW;
+            }
+            Act::AllForMe => {
+                self.st.all_for_me ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::ForMe(key) => {
+                self.set(|c| {
+                    let list = &mut c.alerts.for_me;
+                    if list.contains(&key) {
+                        list.retain(|x| *x != key);
+                    } else {
+                        list.push(key);
+                    }
+                });
+                self.dirty |= topic::NOTES | topic::VIEW;
             }
             Act::KeptClear => {
                 let gone = self.st.stash.clear_among(self.st.kept);

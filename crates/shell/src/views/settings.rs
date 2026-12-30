@@ -1143,6 +1143,17 @@ fn alerts(l: &mut List) {
             picks!(cfg.alerts.opencode, alerts.opencode; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
         );
     }
+    l.section(tr("For me"));
+    for key in &cfg.alerts.for_me {
+        let k = key.clone();
+        l.button(&st.for_me_name(key), "", tr("Remove"), Act::Set(Rc::new(move |c| c.alerts.for_me.retain(|x| *x != k))));
+    }
+    let all = st.all_for_me;
+    l.button(tr("Every installed app"), tr("Those with a notification are listed without this"), if all { tr("Hide") } else { tr("Show all") }, Act::AllForMe);
+    // While something is looked for, any app can be found by its name.
+    for key in st.for_me_choices(all || l.find.is_some()) {
+        l.button(&st.for_me_name(&key), "", tr("Add"), Act::ForMe(key));
+    }
     l.section(tr("From other programs"));
     for id in &cfg.alerts.muted {
         let k = id.clone();
@@ -1465,6 +1476,7 @@ mod tests {
             "search.own",
             "search.hidden",
             "alerts.muted",
+            "alerts.for_me",
             "alerts.no_flash",
             "weather.town",
             "feeds.github",

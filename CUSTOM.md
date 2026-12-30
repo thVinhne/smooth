@@ -50,8 +50,9 @@ Gốc: https://github.com/fursonek/smooth, v0.7.1. Đọc file này trước khi
 - **Ở đâu:** `Kept`, `among`, `is_video` trong `crates/core/src/stash.rs`; hàng nút và `kept` trong `crates/shell/src/views/home.rs`; `Act::Kept`.
 - **Khi gộp:** nếu tác giả thêm bộ lọc ở tab này, chọn một.
 
-## Chia thông báo theo người gửi
+## Thông báo For me và Khác
 
-- **Vì sao:** xem riêng thông báo của Windows, của app agent và của app khác.
-- **Ở đâu:** `Family` trong `crates/core/src/toast.rs` (danh sách app agent và app Windows); `State::family`, `note_rows`; hàng nút trong `views/home.rs`.
-- **Thêm app agent mới:** thêm tên vào `AGENTS` trong `Family::of`.
+- **Vì sao:** tự chọn app nào quan trọng.
+- **Ở đâu:** `alerts.for_me` trong `crates/core/src/config.rs`; `note_key`, `is_for_me`, `shows_mine` trong `crates/shell/src/state.rs`; hàng nút trong `views/home.rs`; thêm bớt ở `views/menu.rs` và `views/settings.rs`.
+- **Cách dùng:** nhấp phải vào thông báo, hoặc *Cài đặt → Thông báo*, mục *For me* (*Mọi app đã cài → Hiện tất cả*, hoặc gõ tên app vào ô tìm cài đặt).
+- **Thứ tự tab:** Thông báo, Việc cần làm, Mục đã lưu.

@@ -427,7 +427,11 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 /// What a song is remembered by.
 /// What stands in the field for a colour of one's own: nothing while the accent comes from elsewhere.
 fn own_accent(accent: &str) -> String {
-    if accent.starts_with('#') { accent.into() } else { String::new() }
+    if accent.starts_with('#') {
+        accent.into()
+    } else {
+        String::new()
+    }
 }
 
 fn song_key(t: &media::Track) -> String {
@@ -2901,7 +2905,9 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::Accent, &own_accent(&c.look.accent))] {
+                for (f, t) in
+                    [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::Accent, &own_accent(&c.look.accent))]
+                {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2932,8 +2938,8 @@ impl App {
         self.st.start_folder = None;
         self.forget_password();
         self.st.only = None;
-        // Next time the family of the newest notification shows again.
-        self.st.from = None;
+        // Next time it is *For me* again if something waits there.
+        self.st.mine = None;
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }

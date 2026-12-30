@@ -335,11 +335,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             rows
         }
-        Menu::Sender(id, flash) => {
+        Menu::Sender(id, flash, key) => {
             let mut v = vec![i(if st.cfg.alerts.muted.contains(id) { g::CHECK } else { g::MUTE }, &tr("Keep {} quiet").replace("{}", &st.app_name(id)), Act::Hush(id.clone(), false))];
             if *flash {
                 v.push(i(g::HIDE, tr("Ignore when it flashes"), Act::Hush(id.clone(), true)));
             }
+            let (glyph, words) = if st.cfg.alerts.for_me.contains(key) { (g::UNPIN, tr("Remove {} from For me")) } else { (g::PIN, tr("Add {} to For me")) };
+            v.push(i(glyph, &words.replace("{}", &st.for_me_name(key)), Act::ForMe(key.clone())));
             v
         }
         Menu::Stash(id) => {

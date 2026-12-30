@@ -127,7 +127,8 @@ pub enum Menu {
     Limits,
     Stash(u64),
     /// Whoever sent a notification, or only flashed.
-    Sender(String, bool),
+    /// The app, whether it flashes, and what *For me* would know it by.
+    Sender(String, bool, String),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// The virtual desktops.
@@ -315,7 +316,12 @@ pub enum Act {
     Join(String),
     Tab(Tab),
     Kept(smooth_core::stash::Kept),
-    From(smooth_core::toast::Family),
+    /// The notifications of *For me*, or the others.
+    Mine(bool),
+    /// Count a sender among *For me*, or no longer.
+    ForMe(String),
+    /// Offer every installed app for *For me*, or only those that have written.
+    AllForMe,
     /// Remove what is kept of the kind on show.
     KeptClear,
     /// Change the settings for this screen, or for all.
@@ -762,7 +768,10 @@ pub struct State {
     /// Which kind of the kept things the tab shows.
     pub kept: smooth_core::stash::Kept,
     /// Whose notifications the home panel shows. Until one is chosen, those of the newest.
-    pub from: Option<smooth_core::toast::Family>,
+    /// Whether *For me* was chosen, or the others.
+    pub mine: Option<bool>,
+    /// The settings offer every installed app for *For me*.
+    pub all_for_me: bool,
     pub day: Date,
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -959,9 +968,10 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
-            tab: Tab::Stash,
+            tab: Tab::Notes,
             kept: Default::default(),
-            from: None,
+            mine: None,
+            all_for_me: false,
             day: Date::of(now),
             month: false,
             drafts: Default::default(),
@@ -1142,9 +1152,9 @@ impl State {
     /// to keep apart.
     pub fn note_rows(&self) -> Vec<NoteRow> {
         let from: Vec<_> = self.notes.iter().map(|n| format!("{}\n{}\n{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""))).collect();
-        // Those of the family on show, by their place in the whole list.
-        let on = self.family();
-        let shown: Vec<usize> = (0..self.notes.len()).filter(|i| Some(family_of(&self.notes[*i])) == on).collect();
+        // Those of the kind on show, by their place in the whole list.
+        let on = self.shows_mine();
+        let shown: Vec<usize> = (0..self.notes.len()).filter(|i| self.is_for_me(&self.notes[*i]) == on).collect();
         let theirs: Vec<String> = shown.iter().map(|i| from[*i].clone()).collect();
         let groups: Vec<Vec<usize>> = smooth_core::toast::groups(&theirs).into_iter().map(|g| g.into_iter().map(|i| shown[i]).collect()).collect();
         let row = |i| NoteRow { i, behind: vec![], group: None, open: false };
@@ -1164,9 +1174,33 @@ impl State {
         }
         out
     }
-    /// The family whose notifications the home panel shows.
-    pub fn family(&self) -> Option<smooth_core::toast::Family> {
-        self.from.or_else(|| self.notes.first().map(family_of))
+    /// What *For me* knows the sender of a notification by: the website, or else the app.
+    pub fn note_key(&self, n: &os::notify::Note) -> String {
+        n.source.clone().unwrap_or_else(|| Some(self.sender(n)).filter(|s| !s.is_empty()).unwrap_or_else(|| n.app.clone()))
+    }
+    pub fn is_for_me(&self, n: &os::notify::Note) -> bool {
+        !self.cfg.alerts.for_me.is_empty() && self.cfg.alerts.for_me.contains(&self.note_key(n))
+    }
+    /// Whether the home panel shows *For me*: as chosen, or else if something waits there.
+    pub fn shows_mine(&self) -> bool {
+        self.mine.unwrap_or_else(|| self.notes.iter().any(|n| self.is_for_me(n)))
+    }
+    /// Those that can still be put among *For me*, by name: the ones that have written lately, or with `all` every app
+    /// that is installed besides.
+    pub fn for_me_choices(&self, all: bool) -> Vec<String> {
+        let installed = self.apps.iter().filter(|_| all).map(|a| a.id.clone());
+        let mut keys: Vec<String> = self.notes.iter().map(|n| self.note_key(n)).chain(installed).filter(|k| !self.cfg.alerts.for_me.contains(k)).collect();
+        keys.sort_by_cached_key(|k| (self.for_me_name(k).to_lowercase(), k.clone()));
+        keys.dedup();
+        keys
+    }
+    /// What such a sender is called.
+    pub fn for_me_name(&self, key: &str) -> String {
+        if self.app(key).is_some() {
+            return self.app_name(key);
+        }
+        let told = self.notes.iter().find(|n| self.note_key(n) == key);
+        told.map_or_else(|| key.to_string(), |n| n.source.clone().unwrap_or_else(|| n.app.clone()))
     }
     /// Is `filed` what Windows made of `balloon`, a message that came with a tray icon? Another app with the same words
     /// is not meant; a sender that is no app has no name to borrow.
@@ -1543,10 +1577,6 @@ impl State {
     }
 }
 
-pub fn family_of(n: &os::notify::Note) -> smooth_core::toast::Family {
-    smooth_core::toast::Family::of(&n.app, &n.aumid, n.source.is_some())
-}
-
 /// Marks the screen of the pill at the top. Handles of screens are 32 bits, so this one is free.
 const TOP: isize = 1 << 40;
 /// Whether this stands for the top of a screen, where only the pill is.
@@ -1685,6 +1715,28 @@ pub mod tests {
         // Beside a bar that is at the top itself it would lie on it.
         st.cfg.bar.edge = Edge::Top;
         assert!(st.islands_on(bar).any(|i| i == Island::Pill) && !st.pill_elsewhere(bar));
+    }
+    #[test]
+    fn any_installed_app_can_be_put_among_for_me() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let app = |id: &str, name: &str| os::apps::App { id: id.into(), name: name.into(), ..Default::default() };
+        st.apps = vec![app("z.id", "Zalo"), app("a.id", "anki"), app("m.id", "Mail")];
+        st.notes = vec![os::notify::Note {
+            id: 1,
+            app: "Mail".into(),
+            aumid: "m.id".into(),
+            title: String::new(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        }];
+        st.cfg.alerts.for_me = vec!["z.id".into()];
+        assert_eq!(st.for_me_choices(false), ["m.id"], "those that have written lately");
+        assert_eq!(st.for_me_choices(true), ["a.id", "m.id"], "and all the others, by name, but not the chosen one");
     }
     #[test]
     fn screens_are_told_apart() {

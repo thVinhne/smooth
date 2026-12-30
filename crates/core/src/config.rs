@@ -1057,6 +1057,8 @@ pub struct Alerts {
     /// So do files that were downloaded.
     pub downloads: bool,
     pub muted: Vec<String>,
+    /// Whose notifications the home panel shows under *For me*: apps, and websites a browser speaks for.
+    pub for_me: Vec<String>,
     /// Apps whose flashing means nothing. Their notifications still count.
     pub no_flash: Vec<String>,
 }
@@ -1332,6 +1334,7 @@ impl Default for Alerts {
             shots: true,
             downloads: false,
             muted: vec![],
+            for_me: vec![],
             no_flash: vec![],
         }
     }

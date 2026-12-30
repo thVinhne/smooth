@@ -6,7 +6,6 @@ use smooth_compose::Align;
 use smooth_core::date::{countdown, minutes, part, Part};
 use smooth_core::i18n::{capital, pair, tr, weekday_short};
 use smooth_core::stash::{Kept, StashItem, StashKind};
-use smooth_core::toast::Family;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
@@ -22,7 +21,7 @@ const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.notifications, Tab::Notes), (h.todo, Tab::Todo), (h.stash, Tab::Stash)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 fn has_lyrics(st: &State) -> bool {
     st.cfg.pill.lyrics && st.music().is_some()
@@ -210,22 +209,16 @@ pub fn draw(ui: &mut Ui) {
             list.cut_top(6.0);
         }
         if on == Tab::Notes && !st.notes.is_empty() {
-            let families = Family::ALL.map(|f| {
-                let name = match f {
-                    Family::Windows => "Windows",
-                    Family::Agents => tr("Agents"),
-                    Family::Others => tr("Others"),
-                };
-                let n = st.notes.iter().filter(|n| family_of(n) == f).count();
-                (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, st.family() == Some(f), Act::From(f))
-            });
-            ui.segments(list.cut_top(30.0), &families);
+            let mine = st.notes.iter().filter(|n| st.is_for_me(n)).count();
+            let kinds = [(true, tr("For me"), mine), (false, tr("Others"), st.notes.len() - mine)]
+                .map(|(k, name, n)| (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, st.shows_mine() == k, Act::Mine(k)));
+            ui.segments(list.cut_top(30.0), &kinds);
             list.cut_top(6.0);
         }
         let rows = rows(st, on);
         if on == Tab::Notes && rows > 0 {
             // Only what shows goes.
-            let shown: Vec<u32> = st.notes.iter().filter(|n| Some(family_of(n)) == st.family()).map(|n| n.id).collect();
+            let shown: Vec<u32> = st.notes.iter().filter(|n| st.is_for_me(n) == st.shows_mine()).map(|n| n.id).collect();
             // Where nothing else is there, Windows can be asked to clear the whole list at once.
             let act = if shown.len() == st.notes.len() { Act::NotesClear } else { Act::NotesDismiss(shown) };
             ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, act);
@@ -245,6 +238,7 @@ pub fn draw(ui: &mut Ui) {
                     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
                     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
                 }
+                Tab::Notes if st.shows_mine() && st.cfg.alerts.for_me.is_empty() => ui.empty(list, g::BELL, tr("Nothing of this kind"), tr("Right-click a notification to add its app")),
                 Tab::Notes if !st.notes.is_empty() => ui.empty(list, g::BELL, tr("Nothing of this kind"), ""),
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
                 Tab::Lyrics => no_words(ui, list),
@@ -808,11 +802,27 @@ mod tests {
         let (list, total) = out.body.unwrap();
         assert!(clear(&out).unwrap().y >= list.bottom());
         assert!(clear(&easel.draw(&st, ctx, (list.w, total), body)).is_none(), "one is enough");
-        // It takes what shows, and leaves the other families.
+        // It takes what shows, and leaves the rest.
         st.notes[1].app = "Claude".into();
+        st.cfg.alerts.for_me = vec!["Claude".into()];
+        st.mine = Some(false);
         let out = easel.draw(&st, ctx, size(&st, ctx), draw);
         let gone = out.spots.iter().find(|s| s.label == tr("Clear everything")).map(|s| s.act.clone());
-        assert!(matches!(&gone, Some(Act::NotesDismiss(ids)) if ids[..] == [1, 3, 4, 5]), "one of another family stays");
+        assert!(matches!(&gone, Some(Act::NotesDismiss(ids)) if ids[..] == [1, 3, 4, 5]), "the one that is for me stays");
+    }
+    #[test]
+    fn what_is_for_me_is_up_to_the_user() {
+        let mut st = state();
+        st.notes = notes(3);
+        st.notes[1].app = "Zalo".into();
+        st.notes[2].source = Some("claude.ai".into());
+        assert_eq!(st.notes.iter().map(|n| st.note_key(n)).collect::<Vec<_>>(), ["Mail", "Zalo", "claude.ai"]);
+        assert!(!st.shows_mine(), "nothing is, at first");
+        st.cfg.alerts.for_me = vec!["claude.ai".into()];
+        assert!(st.shows_mine());
+        assert_eq!(st.note_rows().iter().map(|r| st.notes[r.i].id).collect::<Vec<_>>(), [3]);
+        st.mine = Some(false);
+        assert_eq!(st.note_rows().iter().map(|r| st.notes[r.i].id).collect::<Vec<_>>(), [1, 2]);
     }
     #[test]
     fn older_ones_of_a_sender_wait_behind_the_newest() {
