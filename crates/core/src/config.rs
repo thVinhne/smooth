@@ -227,6 +227,8 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    /// The button for the settings. Not in the original: see `CUSTOM.md`.
+    Settings,
 }
 
 impl Island {
@@ -246,6 +248,7 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Settings,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
