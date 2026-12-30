@@ -956,3 +956,5 @@ km/h = كم/س
 10 s = 10 ث
 20 s = 20 ث
 Auto = تلقائي
+W A S D in Alt+Tab = W A S D in Alt+Tab
+Move like the arrows until you type something else = Move like the arrows until you type something else

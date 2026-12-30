@@ -954,3 +954,5 @@ km/h = км/ч
 20 s = 20 с
 Auto = Авто
 Every app = Всички приложения
+W A S D in Alt+Tab = W A S D in Alt+Tab
+Move like the arrows until you type something else = Move like the arrows until you type something else

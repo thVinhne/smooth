@@ -947,3 +947,5 @@ km/h = किमी/घं
 20 s = 20 से
 Auto = स्वतः
 Every app = सभी ऐप्स
+W A S D in Alt+Tab = W A S D in Alt+Tab
+Move like the arrows until you type something else = Move like the arrows until you type something else

@@ -952,3 +952,5 @@ km/h = km/u
 20 s = 20 s
 Auto = Auto
 Every app = Elke app
+W A S D in Alt+Tab = W A S D in Alt+Tab
+Move like the arrows until you type something else = Move like the arrows until you type something else

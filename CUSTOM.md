@@ -21,3 +21,11 @@ Gốc: https://github.com/fursonek/smooth, v0.7.1. Đọc file này trước khi
 - **Vì sao:** khi `ShellExperienceHost` vừa mở, khung thông báo được hiện lúc còn rộng 0, nên Smooth bỏ sót.
 - **Ở đâu:** `may_be_banner` và `of_banners` trong `crates/platform/src/wins.rs`.
 - **Khi gộp:** nếu tác giả đã sửa lỗi này, bỏ phần của mình.
+
+## W A S D trong Alt+Tab
+
+- **Vì sao:** chọn cửa sổ mà không phải rời tay sang phím mũi tên.
+- **Ở đâu:** `wasd` trong `crates/shell/src/input.rs`; `Switcher::wasd` trong `crates/core/src/config.rs`; công tắc trong `views/settings.rs`; 2 dòng cuối mỗi tệp `crates/core/src/lang/*.txt` trừ `en.txt` (ngoài tiếng Việt vẫn để tiếng Anh).
+- **Bật:** mặc định tắt. *Cài đặt*, trang phím tắt, *W A S D trong Alt+Tab*.
+- **Cách chạy:** chỉ di chuyển khi ô tìm còn trống; đã gõ chữ khác thì là chữ thường.
+- **Khi gộp:** nếu xung đột ở cuối tệp ngôn ngữ, giữ cả hai.

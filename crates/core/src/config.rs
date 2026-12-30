@@ -445,6 +445,8 @@ pub struct Switcher {
     pub this_screen: bool,
     /// Alt and the key above Tab goes through the windows of the app in front.
     pub same_app: bool,
+    /// W, A, S and D move like the arrows while nothing is typed. Not in the original: see `CUSTOM.md`.
+    pub wasd: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1965,6 +1965,8 @@ impl App {
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
+        // From here on they are the arrows, also where up and down are told apart.
+        let k = wasd(k, self.st.cfg.switcher.wasd, filter);
         match self.ahead(k) {
             VK_ESCAPE => return self.end_switch(true),
             VK_LEFT => return self.choose(-1),
@@ -2412,6 +2414,17 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     }
 }
 
+/// In the switcher these move like the arrows, until something is typed: from then on they belong to the name.
+fn wasd(k: VIRTUAL_KEY, on: bool, typed: bool) -> VIRTUAL_KEY {
+    match k {
+        VK_W if on && !typed => VK_UP,
+        VK_A if on && !typed => VK_LEFT,
+        VK_S if on && !typed => VK_DOWN,
+        VK_D if on && !typed => VK_RIGHT,
+        _ => k,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2491,6 +2504,14 @@ mod tests {
         assert_eq!(answer(Some((&clips, 1)), &clips, 2, false), Answer::Move);
     }
 
+    #[test]
+    fn wasd_move_in_the_switcher_until_something_is_typed() {
+        let keys = [VK_W, VK_A, VK_S, VK_D];
+        assert_eq!(keys.map(|k| wasd(k, true, false)), [VK_UP, VK_LEFT, VK_DOWN, VK_RIGHT]);
+        assert_eq!(keys.map(|k| wasd(k, true, true)), keys, "now they are letters of the name");
+        assert_eq!(keys.map(|k| wasd(k, false, false)), keys, "switched off");
+        assert_eq!(wasd(VK_E, true, false), VK_E);
+    }
     #[test]
     fn a_click_beside_the_switcher_closes_it() {
         let switcher = Some(&What::Switcher);
