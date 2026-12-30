@@ -260,7 +260,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Settings => Some((super::settings::island_name(i).into(), Act::Open(What::Settings(Page::General)))),
+        Island::Settings => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
 }
@@ -1808,7 +1808,7 @@ mod tests {
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let mut st = State::new(Default::default(), plain());
         st.cfg.bar.put(Island::Settings, Some(smooth_core::config::Zone::Right));
-        assert!(matches!(whole(&st, Island::Settings, 0), Some((_, Act::Open(What::Settings(Page::General))))));
+        assert!(matches!(whole(&st, Island::Settings, 0), Some((_, Act::Toggle(What::Widget(Island::Settings))))));
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         assert_eq!(size(&st, &sh, ctx, Island::Settings), (H, H));
     }

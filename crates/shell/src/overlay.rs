@@ -65,7 +65,9 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 }
 /// Whether a panel that could grow out of an island opens beside the bar instead. Start can do so on its own.
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    // The column of buttons stands beside its island, which stays there to close it again.
+    let column = *w == What::Widget(Island::Settings);
+    panel_owner(w).is_some() && (column || st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 /// The island that normally expands, even when the panel is set to float.

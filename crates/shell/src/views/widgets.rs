@@ -38,6 +38,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (n.min(most) as f32 * 236.0 + 20.0, (n.div_ceil(most) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
+            Island::Settings => (52.0, 4.0 * BUTTON + 12.0),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Gpu => (340.0, (PAD * 2.0 + 30.0 + 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE + 34.0 + TOP as f32 * 38.0).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
@@ -73,7 +74,35 @@ fn meter_title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     *a = rect(a.x, t.y, a.w, t.h);
 }
 
+/// One button of the column that the settings island opens.
+const BUTTON: f32 = 40.0;
+
+/// Those buttons, from the top: a glyph, a name and what it does. Not in the original: see `CUSTOM.md`.
+pub fn cluster(_: &State) -> [(char, &'static str, Act); 4] {
+    [
+        (g::CALENDAR, tr("Show or hide widgets"), Act::Set(std::rc::Rc::new(|c| c.widgets.hidden ^= true))),
+        (g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
+        (g::WINDOW, tr("Windows settings"), Act::Url("ms-settings:".into())),
+        (g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+    ]
+}
+fn column(ui: &mut Ui) {
+    let st = ui.st;
+    let mut a = ui.p.area().inset(6.0, 6.0);
+    for (n, (glyph, name, act)) in cluster(st).into_iter().enumerate() {
+        let r = a.cut_top(BUTTON);
+        // The first one says whether the widgets are out.
+        if n == 0 && !st.cfg.widgets.hidden {
+            ui.chosen(r.inset(1.0, 1.0), 19.0, 0.22);
+        }
+        ui.icon_button(r, glyph, name, act);
+    }
+}
+
 pub fn draw(ui: &mut Ui, w: &What) {
+    if *w == What::Widget(Island::Settings) {
+        return column(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
@@ -884,6 +913,17 @@ mod tests {
         assert_eq!(preview_player(&st, "Work").unwrap().key, 2);
     }
 
+    #[test]
+    fn the_settings_island_opens_a_column_of_four() {
+        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let acts = cluster(&st).map(|c| c.2);
+        assert!(matches!(acts[0], Act::Set(_)));
+        assert!(matches!(&acts[1], Act::Url(u) if u.ends_with("taskmgr.exe")));
+        assert!(matches!(&acts[2], Act::Url(u) if u == "ms-settings:"));
+        assert!(matches!(acts[3], Act::Open(What::Settings(Page::General))));
+        // Beside the bar, so that the button stays and a second press closes it.
+        assert!(crate::overlay::floats(&st, &What::Widget(Island::Settings)));
+    }
     #[test]
     fn whole_numbers_have_no_zero_behind_them() {
         assert_eq!([80 << 20, 900 << 20, 3 << 29, 16 << 30].map(bytes), ["80 MB", "900 MB", "1.5 GB", "16 GB"]);

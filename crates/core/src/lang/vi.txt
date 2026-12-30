@@ -956,3 +956,4 @@ W A S D in Alt+Tab = W A S D trong Alt+Tab
 Move like the arrows until you type something else = Di chuyển như phím mũi tên cho đến khi bạn gõ chữ khác
 Add an event = Thêm sự kiện
 Desktop widgets = Widget trên desktop
+Show or hide widgets = Hiện hoặc ẩn widget
