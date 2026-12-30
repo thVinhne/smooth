@@ -283,7 +283,7 @@ pub struct Overlay {
 impl Overlay {
     /// `covered`: something is full screen there, so it starts out of sight. `game`: as after `vanish`.
     pub fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor, covered: bool, game: bool) -> Result<Overlay> {
-        let (show, input) = win::pair(m.x, m.y, m.w, m.h)?;
+        let (show, input) = win::pair(m.x, m.y, m.w, m.h, true)?;
         Self::inside(gfx, st, m, show, input, covered, game).inspect_err(|_| {
             win::destroy(input);
             win::destroy(show);
@@ -375,7 +375,7 @@ impl Overlay {
         pixels(r, self.scale, (self.m.x, self.m.y))
     }
     /// How strong the shadows are, and how round.
-    fn shadow(st: &State) -> (f32, f32) {
+    pub(crate) fn shadow(st: &State) -> (f32, f32) {
         (if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 } * if st.pal.dark { 1.0 } else { 0.55 }, st.cfg.look.corners / 100.0)
     }
     fn glow(st: &State) -> Color {

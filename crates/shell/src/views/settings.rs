@@ -1000,6 +1000,9 @@ fn home(l: &mut List) {
     l.pick(tr("Break after focus"), tr("Starts by itself"), picks!(cfg.home.break_minutes, home.break_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15));
     l.section(tr("Calendar"));
     l.pick(tr("Remind before events"), tr("Minutes"), picks!(cfg.home.remind_minutes, home.remind_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
+    l.section(tr("Desktop widgets"));
+    l.toggle(tr("Calendar"), "", cfg.widgets.calendar, |c| c.widgets.calendar ^= true);
+    l.toggle(tr("Music"), "", cfg.widgets.music, |c| c.widgets.music ^= true);
 }
 
 fn quick(l: &mut List) {

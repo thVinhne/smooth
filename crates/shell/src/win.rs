@@ -510,10 +510,12 @@ pub fn host() -> Result<isize> {
 /// A pair of windows for one screen: one covering it that shows things and lets every click through,
 /// and one invisible window sized tightly to its active region so fullscreen detectors (such as live
 /// wallpaper engines and Windows itself) do not mistake a focused panel for a fullscreen app.
-pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+/// `topmost`: over the programs. The widgets on the desktop are not.
+pub fn pair(x: i32, y: i32, w: i32, h: i32, topmost: bool) -> Result<(isize, isize)> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
-        let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+        let over = if topmost { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) };
+        let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | over;
         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
         // On Windows 10 this would take the blur away again.
         if !smooth_platform::util::see_behind(id(show)) {
@@ -587,6 +589,28 @@ pub fn below(h: isize, other: isize) {
     let _ = to(HWND_NOTOPMOST);
     if unsafe { GetWindowLongW(hwnd(other), GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 == 0 {
         let _ = to(hwnd(other));
+    }
+}
+/// Put these windows right above the desktop: under every program, but not under the desktop itself when
+/// "show desktop" has raised that.
+pub fn above_desktop(ours: &[isize]) {
+    unsafe {
+        let Ok(desk) = FindWindowW(w!("Progman"), None) else { return };
+        let mut above = GetWindow(desk, GW_HWNDPREV).unwrap_or_default();
+        let mut there = 0;
+        while !above.is_invalid() && ours.contains(&id(above)) {
+            there += 1;
+            above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
+        }
+        if there == ours.len() {
+            return;
+        }
+        // With nothing but what stays on top above the desktop, the top of the others is right above it.
+        let top = above.is_invalid() || GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        let after = if top { HWND_TOP } else { above };
+        for h in ours {
+            let _ = SetWindowPos(hwnd(*h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        }
     }
 }
 pub fn destroy(h: isize) {

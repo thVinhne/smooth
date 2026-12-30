@@ -67,6 +67,8 @@ pub enum Tick {
     /// The pause was more than the gap between two songs.
     Song,
     Windows,
+    /// "Show desktop" may raise the desktop a moment after it was told.
+    Desk,
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -268,6 +270,8 @@ pub struct App {
     host: isize,
     pub to: Services,
     pub screens: Vec<Overlay>,
+    /// The widgets on the desktop.
+    pub desk: crate::desk::Desk,
     pub shown: Shown,
     pub dirty: u32,
     /// How many times something of the network was switched on or off.
@@ -483,6 +487,7 @@ impl App {
             host,
             to,
             screens: vec![],
+            desk: Default::default(),
             shown: Shown::default(),
             dirty: topic::ALL,
             switched: 0,
@@ -700,6 +705,9 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
+        if let Some(t) = self.desk.tick(now) {
+            next = Some(next.map_or(t, |n| n.min(t)));
+        }
         // Scrolling paints on its own, without a refresh.
         self.fetch();
         self.timers.iter().map(|t| t.1).chain(next).min()
@@ -720,6 +728,7 @@ impl App {
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
+        failed |= self.desk.refresh(&mut self.st, self.motion, dirty).is_err();
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
         if failed && self.gfx.recover() {
             for s in &mut self.screens {
@@ -812,7 +821,7 @@ impl App {
             Some(What::Quick(Quick::Main)) => self.st.mixer,
             Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
             Some(What::Player) => true,
-            _ => false,
+            _ => self.desk.shows(DeskWidget::Music),
         };
         if mixing != std::mem::replace(&mut self.mixing, mixing) {
             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
@@ -832,7 +841,7 @@ impl App {
             self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let card = self.music_card();
+        let card = self.music_card() || self.desk.shows(DeskWidget::Music);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -923,7 +932,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.over()) {
                     self.timer_done();
                 }
-                let song = self.progress() || self.music_card();
+                let song = self.progress() || self.music_card() || self.desk.shows(DeskWidget::Music);
                 self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
@@ -1142,6 +1151,7 @@ impl App {
                 self.look_around();
             }
             Tick::Display => self.rebuild(),
+            Tick::Desk => self.desk.restack(),
             // Not while Explorer still has a screen to go.
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
@@ -1308,6 +1318,9 @@ impl App {
                         s.forget_strip();
                     }
                     self.reserve();
+                    // The desktop is a new one.
+                    self.desk.clear();
+                    self.sync_desk();
                 }
                 self.after(Tick::Cover, 1500);
             }
@@ -1680,6 +1693,8 @@ impl App {
             Msg::NotSaved(p) => self.not_saved(&p),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.desk.restack();
+                self.after(Tick::Desk, 200);
                 self.tray_foreground(false);
                 self.replace_start();
                 self.look_at_keyboard();
@@ -2032,7 +2047,20 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        self.desk.clear();
+        self.sync_desk();
         self.dirty = topic::ALL;
+    }
+    /// The widgets on the main screen. Not for those that only try things out.
+    pub fn sync_desk(&mut self) {
+        if self.run.trial || self.run.hands_off {
+            return;
+        }
+        let solid = self.solid() || !util::live_glass();
+        let all = util::monitors();
+        let Some(m) = all.iter().find(|m| m.primary).or(all.first()) else { return };
+        // A widget that cannot be made is not worth ending for.
+        let _ = self.desk.sync(&self.gfx, &self.st, self.motion, m, solid);
     }
     pub fn wallpaper(&self) {
         let glass = self.wallpaper_glass();
@@ -3497,6 +3525,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.widgets != now.widgets {
+            self.sync_desk();
+        }
         if was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
@@ -3714,6 +3745,7 @@ impl App {
         smooth_platform::indicator::stop();
         self.tray_hover.end();
         self.screens.clear();
+        self.desk.clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
             self.rooms.clone().follow_soon();
