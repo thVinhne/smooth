@@ -441,6 +441,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.todo",
             "home.notifications",
             "home.calendar",
+            "widgets.calendar",
+            "widgets.music",
             "home.focus_minutes",
             "home.break_minutes",
             "home.timers",
@@ -1459,6 +1461,9 @@ mod tests {
             "weather.town",
             "feeds.github",
             "feeds.calendars",
+            "widgets.hidden",
+            "widgets.calendar_at",
+            "widgets.music_at",
             "ai.sources",
             "ai.accounts",
         ];

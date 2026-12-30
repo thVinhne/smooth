@@ -336,6 +336,20 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub tools: Tools,
+    /// Not in the original: see `CUSTOM.md`.
+    pub widgets: Widgets,
+}
+
+/// The widgets on the desktop, and where their top left corner was left, in pixels of the desktop.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Widgets {
+    pub calendar: bool,
+    pub music: bool,
+    /// All of them are put away for now.
+    pub hidden: bool,
+    pub calendar_at: Option<[i32; 2]>,
+    pub music_at: Option<[i32; 2]>,
 }
 
 /// Something of Windows another program can stand in for.
@@ -1388,6 +1402,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             tools: section(&t, "tools"),
+            widgets: section(&t, "widgets"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
@@ -1495,6 +1510,13 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn widgets_are_off_until_asked_for_and_keep_their_places() {
+        let w = super::Config::default().widgets;
+        assert!(!w.calendar && !w.music && !w.hidden);
+        assert_eq!((w.calendar_at, w.music_at), (None, None));
+        assert_eq!(super::Config::parse("[widgets]\ncalendar_at = [10, 20]").widgets.calendar_at, Some([10, 20]));
+    }
     use super::*;
     #[test]
     fn a_reset_touches_only_what_it_names() {

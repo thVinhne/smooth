@@ -29,3 +29,10 @@ Gốc: https://github.com/fursonek/smooth, v0.7.1. Đọc file này trước khi
 - **Bật:** mặc định tắt. *Cài đặt*, trang phím tắt, *W A S D trong Alt+Tab*.
 - **Cách chạy:** chỉ di chuyển khi ô tìm còn trống; đã gõ chữ khác thì là chữ thường.
 - **Khi gộp:** nếu xung đột ở cuối tệp ngôn ngữ, giữ cả hai.
+
+## Widget trên desktop và cụm nút
+
+- **Vì sao:** xem lịch và nhạc ngay trên desktop, bật tắt bằng một nút.
+- **Ở đâu:** `Widgets` trong `crates/core/src/config.rs`; `crates/core/src/desk.rs`; `crates/shell/src/desk.rs` và `views/desk.rs`; cụm nút trong `views/widgets.rs`.
+- **Bật:** mặc định tắt. *Cài đặt → Bảng chính*, mục *Widget trên desktop*.
+- **Khi gộp:** nếu tác giả thêm phần mới vào `Config`, giữ cả hai.
