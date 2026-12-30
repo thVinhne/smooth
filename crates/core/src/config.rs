@@ -501,7 +501,7 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
-    /// The pill leaves the bar and stays at the top of the screen, where pointing at it opens it.
+    /// The pill leaves the bar and stays at the top of the screen.
     pub pill_top: bool,
     /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,

@@ -40,13 +40,13 @@ Gốc: https://github.com/fursonek/smooth, v0.7.1. Đọc file này trước khi
 ## Viên thuốc ở cạnh trên
 
 - **Vì sao:** muốn Dynamic Island kiểu PixelPerch ở trên, thanh vẫn ở dưới.
-- **Ở đâu:** `Bar::pill_top` trong `crates/core/src/config.rs`; `top_of`, `is_top`, `real` trong `crates/shell/src/state.rs` (mỗi màn hình có thêm một "màn hình trên" với mã riêng); `at_the_top` trong `layout.rs`; rê chuột mở bảng là `at_the_top` trong `input.rs`.
+- **Ở đâu:** `Bar::pill_top` trong `crates/core/src/config.rs`; `top_of`, `is_top`, `real` trong `crates/shell/src/state.rs` (mỗi màn hình có thêm một "màn hình trên" với mã riêng); `at_the_top` trong `layout.rs`; bấm vào mới mở bảng, rê chuột không mở.
 - **Bật:** mặc định tắt. *Cài đặt → Thanh ứng dụng*, *Viên thuốc ở trên cùng*. Không có tác dụng khi thanh cũng ở trên. Ẩn hiện theo đúng cài đặt *Ẩn thanh*, nhưng khi đang ẩn chỉ gọi ra được ở đúng chỗ của nó (`pill_span` trong `overlay.rs`), không phải cả cạnh.
 - **Khi gộp:** code mới đọc `cfg.bar.edge` mà biết màn hình thì đổi thành `State::edge(monitor)`; so mã màn hình với Windows thì bọc `real()`.
 
 ## Lọc mục đã lưu
 
-- **Vì sao:** xem riêng ảnh, video, tệp trong tab *Mục đã lưu*. Không có *Tất cả*: chữ và link xem bằng *Hiển thị mọi thứ*.
+- **Vì sao:** xem riêng ảnh, video, tệp trong tab *Mục đã lưu*. Không có *Tất cả*: chữ, link và mã đã sao chép nằm ở *Đã sao chép*.
 - **Ở đâu:** `Kept`, `among`, `is_video` trong `crates/core/src/stash.rs`; hàng nút và `kept` trong `crates/shell/src/views/home.rs`; `Act::Kept`.
 - **Khi gộp:** nếu tác giả thêm bộ lọc ở tab này, chọn một.
 

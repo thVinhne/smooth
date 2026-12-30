@@ -199,6 +199,7 @@ pub fn draw(ui: &mut Ui) {
         if on == Tab::Stash && !st.stash.items.is_empty() {
             let kinds = Kept::ALL.map(|k| {
                 let name = match k {
+                    Kept::Copied => tr("Copied"),
                     Kept::Pictures => tr("Pictures"),
                     Kept::Videos => tr("Videos"),
                     Kept::Files => tr("Files"),

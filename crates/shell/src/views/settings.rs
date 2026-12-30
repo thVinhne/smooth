@@ -675,12 +675,9 @@ fn bar(l: &mut List) {
     }
     l.section(tr("Position"));
     l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
-    l.toggle(
-        tr("Pill at the top"),
-        if cfg.bar.edge == Edge::Top { tr("Only while the bar is not at the top") } else { tr("It leaves the bar, and opens when you point at it") },
-        cfg.bar.pill_top,
-        |c| c.bar.pill_top ^= true,
-    );
+    l.toggle(tr("Pill at the top"), if cfg.bar.edge == Edge::Top { tr("Only while the bar is not at the top") } else { tr("It leaves the bar, and opens when you click it") }, cfg.bar.pill_top, |c| {
+        c.bar.pill_top ^= true
+    });
     l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
     if cfg.bar.all_screens {

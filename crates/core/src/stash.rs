@@ -64,13 +64,15 @@ pub struct StashItem {
 /// What the tab in the home panel shows of what is kept.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kept {
+    /// Words, links and codes that were copied.
     #[default]
+    Copied,
     Pictures,
     Videos,
     Files,
 }
 impl Kept {
-    pub const ALL: [Kept; 3] = [Kept::Pictures, Kept::Videos, Kept::Files];
+    pub const ALL: [Kept; 4] = [Kept::Copied, Kept::Pictures, Kept::Videos, Kept::Files];
 }
 
 /// A part of the list.
@@ -99,6 +101,7 @@ impl StashItem {
     pub fn among(&self, kept: Kept) -> bool {
         let video = matches!(&self.kind, StashKind::Files(f) if f.iter().any(|f| is_video(f)));
         match kept {
+            Kept::Copied => matches!(self.kind, StashKind::Text(_) | StashKind::Code { .. }),
             Kept::Videos => video,
             Kept::Pictures => !video && self.face().is_some(),
             Kept::Files => !video && self.face().is_none() && matches!(self.kind, StashKind::Files(_)),
@@ -395,7 +398,7 @@ mod tests {
         // Several at once go where the first of the watched or seen among them belongs, videos first.
         assert_eq!(of(&files(&["a.pdf", "b.png", "c.mkv"])), [Kept::Videos]);
         let text = item(StashKind::Text("https://example.com/clip.mp4".into()));
-        assert!(of(&text).is_empty(), "words and links are in the window of what was copied");
+        assert_eq!(of(&text), [Kept::Copied], "words and links have their own");
     }
     #[test]
     fn clearing_one_kind_leaves_the_others() {
@@ -407,6 +410,8 @@ mod tests {
         assert_eq!(s.clear_among(Kept::Pictures), ["c.png"]);
         assert!(s.clear_among(Kept::Videos).is_empty());
         assert_eq!(s.items.len(), 2, "the file and the words stay");
+        assert!(s.clear_among(Kept::Copied).is_empty());
+        assert_eq!(s.items.len(), 1, "the words are gone, the file stays");
     }
     #[test]
     fn a_picture_on_no_list_goes_after_a_while() {

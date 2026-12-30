@@ -119,8 +119,6 @@ const APP_DRAG: f32 = 5.0;
 /// How long an app rests on another one before the folder of the two shows.
 const GROUP_DELAY: u64 = 220;
 const ISLAND_DRAG: f32 = 9.0;
-/// How long the pointer rests on the pill at the top before it opens: not for one that passes by.
-const OPENS: u64 = 180;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
@@ -526,10 +524,6 @@ impl App {
     /// Tooltips, and pictures of an app's windows when pointing at it.
     fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
         self.hide_tip();
-        // The pill at the top opens when the pointer rests on it.
-        if !self.dropping && self.at_the_top().is_some() {
-            return self.after(Tick::Tip, OPENS);
-        }
         if self.dropping {
             let to = hit.zip(spot).and_then(|((w, slot, _), s)| reach(&self.st, self.screens[self.index(w)?].m.id, slot, &s.0));
             if to.is_some() {
@@ -567,16 +561,6 @@ impl App {
             self.after(Tick::Tip, rest);
         }
     }
-    /// The screen whose pill at the top the pointer is on, while pointing is to open it, and where that pill is.
-    /// Not while it has something of its own to click: a message, a code or a screenshot.
-    fn at_the_top(&self) -> Option<(usize, Rect)> {
-        let (win, Slot::Bar(Island::Pill), _) = self.hover? else { return None };
-        let n = self.index(win)?;
-        let monitor = self.screens[n].m.id;
-        let idle = self.shown.panel.is_none() && self.shown.menu.is_none() && matches!(self.grab, Grab::None);
-        let plain = !matches!(self.st.pill(monitor), Pill::Toast | Pill::Code | Pill::Shot);
-        (is_top(monitor) && idle && plain).then_some(n).and_then(|n| Some((n, self.screens[n].island(Island::Pill)?)))
-    }
     fn hide_tip(&mut self) {
         self.cancel(Tick::Tip);
         if self.shown.tip.take().is_some() {
@@ -596,10 +580,6 @@ impl App {
     }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
-        if let Some((n, r)) = self.at_the_top() {
-            let monitor = self.screens[n].m.id;
-            return self.open_soft(What::Home, monitor, r);
-        }
         let Some((win, slot, Some(place))) = self.hover else { return };
         let Some(n) = self.index(win) else { return };
         if !matches!(self.grab, Grab::None) || self.shown.menu.is_some() {
