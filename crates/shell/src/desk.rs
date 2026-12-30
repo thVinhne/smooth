@@ -2,10 +2,11 @@
 
 use crate::acts::At;
 use crate::app::App;
-use crate::overlay::{Overlay, Slot};
+use crate::overlay::{in_the_middle, Overlay, Slot};
 use crate::state::{Act, DeskWidget, Slide, State, What};
 use crate::surface::{Cx, Place, Surface};
 use crate::ui::Ctx;
+use crate::views::topic;
 use crate::win::{Button, Ev};
 use crate::{views, win};
 use smooth_compose::parts::Lens;
@@ -35,12 +36,36 @@ const STILL: i32 = 4;
 pub fn dragged(start: [i32; 2], from: (i32, i32), to: (i32, i32), size: (i32, i32), screen: Screen) -> [i32; 2] {
     keep_inside([start[0] + to.0 - from.0, start[1] + to.1 - from.1], size, screen)
 }
+/// The panel that "add an event" leads to opens on today. It is to open on the day that was chosen.
+fn day_after(act: &Act, before: Date, after: Date) -> Date {
+    if matches!(act, Act::Open(What::Calendar)) {
+        before
+    } else {
+        after
+    }
+}
+/// Whether the music card can be seen, and there is something in it that changes.
+pub fn seen(there: bool, visible: bool, game: bool, covered: bool, song: bool) -> bool {
+    there && visible && !game && !covered && song
+}
+/// Where a card of that size goes that wants to be at `wish`.
+fn settle_at(wish: [i32; 2], size: (i32, i32), screen: Screen) -> [i32; 2] {
+    keep_inside(wish, size, screen)
+}
+/// A click beside what is open closes it. What is in the middle of the screen stays, as it does elsewhere.
+fn closes(panel: Option<&What>) -> bool {
+    panel.is_some_and(|w| !in_the_middle(w))
+}
+/// A card can be painted anew while the pointer is down: then another button may be where this one was.
+fn same_button(hit: Option<Place>, now: &str, place: Place, then: &str) -> bool {
+    hit == Some(place) && now == then
+}
 /// What the pointer is doing while it is down.
 #[derive(Default)]
 enum Hold {
     #[default]
     None,
-    Press(isize, Place),
+    Press(isize, Place, String),
     Slide(isize, Slide, Rect, bool),
     Move { win: isize, from: (i32, i32), start: [i32; 2] },
 }
@@ -64,6 +89,8 @@ pub struct Pane {
     pub surface: Surface,
     /// The top left corner of the card, in pixels of the desktop.
     pub at: [i32; 2],
+    /// Where it wants to be; it is closer to the middle while it is too large for that.
+    wish: [i32; 2],
     pub size: (i32, i32),
 }
 impl Drop for Pane {
@@ -129,14 +156,18 @@ impl Desk {
             if want.contains(&k) {
                 let size = ((w * scale).round() as i32, (h * scale).round() as i32);
                 let start = default_at(self.screen, (size.0, most), above, (MARGIN * scale) as i32);
-                let at = keep_inside(kept(&st.cfg.widgets, k).unwrap_or(start), size, self.screen);
-                match self.panes.iter().position(|p| p.kind == k) {
-                    Some(i) => self.put(i, at),
+                let wish = kept(&st.cfg.widgets, k).unwrap_or(start);
+                let at = settle_at(wish, size, self.screen);
+                let i = match self.panes.iter().position(|p| p.kind == k) {
+                    Some(i) => i,
                     None => {
                         let pane = self.open(gfx, st, motion, k, at, solid)?;
                         self.panes.push(pane);
+                        self.panes.len() - 1
                     }
-                }
+                };
+                self.put(i, at);
+                self.panes[i].wish = wish;
                 above += most + (16.0 * scale) as i32;
             }
         }
@@ -169,7 +200,7 @@ impl Desk {
             win::destroy(show);
         })?;
         let size = ((w * scale).round() as i32, (h * scale).round() as i32);
-        let pane = Pane { kind: k, show, input, _target: target, surface, at, size };
+        let pane = Pane { kind: k, show, input, _target: target, surface, at, wish: at, size };
         fit(&pane, scale);
         win::visible(show, true);
         win::visible(input, true);
@@ -179,7 +210,7 @@ impl Desk {
     pub fn put(&mut self, i: usize, at: [i32; 2]) {
         let scale = self.scale;
         if let Some(p) = self.panes.get_mut(i) {
-            p.at = at;
+            (p.at, p.wish) = (at, at);
             fit(p, scale);
         }
     }
@@ -189,7 +220,7 @@ impl Desk {
         if let Some(was) = self.today.replace(today) {
             st.day = follow_today(st.day, was, today);
         }
-        let (scale, mut done) = (self.scale, Ok(()));
+        let (scale, screen, mut done) = (self.scale, self.screen, Ok(()));
         for p in &mut self.panes {
             let (w, h) = views::desk::size(st, ctx, p.kind);
             let cx = Cx { gfx, st, motion, ctx, scale, lens };
@@ -197,6 +228,7 @@ impl Desk {
             let size = ((w * scale).round() as i32, (h * scale).round() as i32);
             if size != p.size {
                 p.size = size;
+                p.at = settle_at(p.wish, size, screen);
                 fit(p, scale);
             }
         }
@@ -243,6 +275,13 @@ impl App {
             }
             Ev::Press(h, Button::Left, sx, sy) => {
                 let Some(i) = self.desk.index(h) else { return };
+                // Our window takes no focus, so what is open does not hear of this click by itself.
+                if self.shown.menu.is_some() {
+                    self.close_menu();
+                }
+                if closes(self.panel()) {
+                    self.close(true);
+                }
                 let (x, y) = self.desk.local(i, sx, sy);
                 let page = &self.desk.panes[i].surface.page;
                 let hit = page.hit(x, y).and_then(|p| Some((p, page.spot(p)?.act.clone(), page.place(p)?)));
@@ -252,7 +291,7 @@ impl App {
                         self.slide(&s, r, thick, x);
                         Hold::Slide(h, s, r, thick)
                     }
-                    Some((place, ..)) => Hold::Press(h, place),
+                    Some((place, ..)) => Hold::Press(h, place, page.spot(place).map_or_else(String::new, |s| s.label.clone())),
                     None => Hold::Move { win: h, from: (sx, sy), start: self.desk.panes[i].at },
                 };
                 win::capture(Some(h));
@@ -264,14 +303,20 @@ impl App {
                 let Some(i) = self.desk.index(h) else { return };
                 let (x, y) = self.desk.local(i, sx, sy);
                 match hold {
-                    Hold::Press(win, place) if win == h => {
+                    Hold::Press(win, place, label) if win == h => {
                         let page = &self.desk.panes[i].surface.page;
                         // It counts only when let go where it went down.
-                        if page.hit(x, y) != Some(place) {
+                        if !same_button(page.hit(x, y), page.spot(place).map_or("", |s| &s.label), place, &label) {
                             return;
                         }
                         let (Some(act), Some(from), Some(ctx)) = (page.spot(place).map(|s| s.act.clone()), page.place(place), self.desk.ctx) else { return };
-                        self.act(act, At { monitor: ctx.monitor, slot: Slot::Sheet, from, x, y });
+                        let day = self.st.day;
+                        self.act(act.clone(), At { monitor: ctx.monitor, slot: Slot::Sheet, from, x, y });
+                        let chosen = day_after(&act, day, self.st.day);
+                        if chosen != self.st.day {
+                            self.st.day = chosen;
+                            self.dirty |= topic::VIEW;
+                        }
                     }
                     Hold::Slide(win, s, ..) if win == h => self.slide_end(&s),
                     Hold::Move { win, from, start } if win == h && (sx - from.0).abs().max((sy - from.1).abs()) >= STILL => {
@@ -329,6 +374,38 @@ mod tests {
         let s = (0, 0, 2880, 1800);
         assert_eq!(dragged([100, 100], (500, 500), (530, 460), (768, 900), s), [130, 60]);
         assert_eq!(dragged([100, 100], (500, 500), (-900, 500), (768, 900), s), [0, 100]);
+    }
+    #[test]
+    fn a_way_to_the_panel_keeps_the_chosen_day() {
+        let d = |day| Date::new(2026, 12, day);
+        assert_eq!(day_after(&Act::Open(What::Calendar), d(15), d(30)), d(15), "what is added goes there");
+        assert_eq!(day_after(&Act::Day(d(20)), d(15), d(20)), d(20));
+    }
+    #[test]
+    fn the_music_card_works_only_while_it_can_be_seen() {
+        assert!(seen(true, true, false, false, true));
+        for (there, visible, game, covered, song) in [(false, true, false, false, true), (true, false, false, false, true), (true, true, true, false, true), (true, true, false, true, true), (true, true, false, false, false)] {
+            assert!(!seen(there, visible, game, covered, song));
+        }
+    }
+    #[test]
+    fn a_card_that_grows_stays_on_the_screen_and_goes_back() {
+        let s = (0, 0, 2880, 1800);
+        assert_eq!(settle_at([100, 900], (768, 900), s), [100, 900]);
+        assert_eq!(settle_at([100, 900], (768, 1100), s), [100, 700]);
+    }
+    #[test]
+    fn a_press_on_a_widget_closes_what_is_open_beside_the_bar() {
+        assert!(closes(Some(&What::Widget(smooth_core::config::Island::Settings))));
+        assert!(closes(Some(&What::Calendar)));
+        assert!(!closes(Some(&What::Settings(crate::state::Page::General))) && !closes(None));
+    }
+    #[test]
+    fn a_button_that_changed_under_the_pointer_does_not_count() {
+        let p = Place::Chrome(1);
+        assert!(same_button(Some(p), "Later", p, "Later"));
+        assert!(!same_button(Some(p), "Delete", p, "Later"));
+        assert!(!same_button(None, "Later", p, "Later"));
     }
     #[test]
     fn only_those_switched_on_are_there_and_none_while_put_away() {

@@ -821,8 +821,8 @@ impl App {
             Some(What::Quick(Quick::Main)) => self.st.mixer,
             Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
             Some(What::Player) => true,
-            _ => self.desk.shows(DeskWidget::Music),
-        };
+            _ => false,
+        } || self.music_on_desk();
         if mixing != std::mem::replace(&mut self.mixing, mixing) {
             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
         }
@@ -841,7 +841,7 @@ impl App {
             self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let card = self.music_card() || self.desk.shows(DeskWidget::Music);
+        let card = self.music_card() || self.music_on_desk();
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -932,7 +932,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.over()) {
                     self.timer_done();
                 }
-                let song = self.progress() || self.music_card() || self.desk.shows(DeskWidget::Music);
+                let song = self.progress() || self.music_card() || self.music_on_desk();
                 self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
@@ -2061,6 +2061,14 @@ impl App {
         let Some(m) = all.iter().find(|m| m.primary).or(all.first()) else { return };
         // A widget that cannot be made is not worth ending for.
         let _ = self.desk.sync(&self.gfx, &self.st, self.motion, m, solid);
+        // Explorer may not have its desktop back yet.
+        self.later(Tick::Desk, 1500);
+    }
+    /// Whether somebody can see a song moving on the desktop.
+    fn music_on_desk(&self) -> bool {
+        let there = self.desk.shows(DeskWidget::Music);
+        let covered = self.desk.ctx.is_some_and(|c| self.covered.contains(&c.monitor));
+        crate::desk::seen(there, self.visible, self.game, covered, self.st.track.is_some())
     }
     pub fn wallpaper(&self) {
         let glass = self.wallpaper_glass();

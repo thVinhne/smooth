@@ -591,23 +591,44 @@ pub fn below(h: isize, other: isize) {
         let _ = to(hwnd(other));
     }
 }
+/// Where windows go that are to lie under every program.
+#[derive(Debug, PartialEq)]
+enum Spot {
+    Bottom,
+    Top,
+    /// Right below the lowest window of a program.
+    Under,
+}
+/// `above`: whether the window right above the desktop, if there is one, stays on top of all.
+fn below_programs(desktop: bool, above: Option<bool>) -> Spot {
+    match (desktop, above) {
+        // At the top they would cover everything until something else comes to the front.
+        (false, _) => Spot::Bottom,
+        // With nothing but what stays on top above the desktop, the top of the others is right above it.
+        (true, None | Some(true)) => Spot::Top,
+        (true, Some(false)) => Spot::Under,
+    }
+}
 /// Put these windows right above the desktop: under every program, but not under the desktop itself when
 /// "show desktop" has raised that.
 pub fn above_desktop(ours: &[isize]) {
     unsafe {
-        let Ok(desk) = FindWindowW(w!("Progman"), None) else { return };
-        let mut above = GetWindow(desk, GW_HWNDPREV).unwrap_or_default();
+        let desk = FindWindowW(w!("Progman"), None).ok();
+        let mut above = desk.and_then(|d| GetWindow(d, GW_HWNDPREV).ok()).unwrap_or_default();
         let mut there = 0;
         while !above.is_invalid() && ours.contains(&id(above)) {
             there += 1;
             above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
         }
-        if there == ours.len() {
+        if desk.is_some() && there == ours.len() {
             return;
         }
-        // With nothing but what stays on top above the desktop, the top of the others is right above it.
-        let top = above.is_invalid() || GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
-        let after = if top { HWND_TOP } else { above };
+        let topmost = (!above.is_invalid()).then(|| GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0);
+        let after = match below_programs(desk.is_some(), topmost) {
+            Spot::Bottom => HWND_BOTTOM,
+            Spot::Top => HWND_TOP,
+            Spot::Under => above,
+        };
         for h in ours {
             let _ = SetWindowPos(hwnd(*h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         }
@@ -776,6 +797,13 @@ pub fn call(c: Call) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn widgets_never_end_up_over_the_programs() {
+        assert_eq!(below_programs(false, None), Spot::Bottom, "Explorer is on its way back");
+        assert_eq!(below_programs(true, None), Spot::Top);
+        assert_eq!(below_programs(true, Some(true)), Spot::Top);
+        assert_eq!(below_programs(true, Some(false)), Spot::Under);
+    }
     #[test]
     fn a_window_goes_to_its_icon() {
         let icon = [-640, 50, -610, 80];

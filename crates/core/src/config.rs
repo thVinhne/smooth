@@ -351,6 +351,17 @@ pub struct Widgets {
     pub calendar_at: Option<[i32; 2]>,
     pub music_at: Option<[i32; 2]>,
 }
+impl Widgets {
+    /// Asking for one brings them all out: it must not seem that nothing happened.
+    pub fn toggle_calendar(&mut self) {
+        self.calendar ^= true;
+        self.hidden = false;
+    }
+    pub fn toggle_music(&mut self) {
+        self.music ^= true;
+        self.hidden = false;
+    }
+}
 
 /// Something of Windows another program can stand in for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1510,6 +1521,15 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn switching_a_widget_on_brings_the_widgets_out() {
+        let mut w = super::Widgets { hidden: true, ..Default::default() };
+        w.toggle_calendar();
+        assert!(w.calendar && !w.hidden);
+        w.hidden = true;
+        w.toggle_music();
+        assert!(w.music && !w.hidden);
+    }
     #[test]
     fn widgets_are_off_until_asked_for_and_keep_their_places() {
         let w = super::Config::default().widgets;

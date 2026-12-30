@@ -1001,8 +1001,8 @@ fn home(l: &mut List) {
     l.section(tr("Calendar"));
     l.pick(tr("Remind before events"), tr("Minutes"), picks!(cfg.home.remind_minutes, home.remind_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
     l.section(tr("Desktop widgets"));
-    l.toggle(tr("Calendar"), "", cfg.widgets.calendar, |c| c.widgets.calendar ^= true);
-    l.toggle(tr("Music"), "", cfg.widgets.music, |c| c.widgets.music ^= true);
+    l.toggle(tr("Calendar"), "", cfg.widgets.calendar, |c| c.widgets.toggle_calendar());
+    l.toggle(tr("Music"), "", cfg.widgets.music, |c| c.widgets.toggle_music());
 }
 
 fn quick(l: &mut List) {

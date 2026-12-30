@@ -78,9 +78,11 @@ fn meter_title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
 const BUTTON: f32 = 40.0;
 
 /// Those buttons, from the top: a glyph, a name and what it does. Not in the original: see `CUSTOM.md`.
-pub fn cluster(_: &State) -> [(char, &'static str, Act); 4] {
+pub fn cluster(st: &State) -> [(char, &'static str, Act); 4] {
+    // With none switched on there is nothing to show or hide, only somewhere to switch one on.
+    let widgets = if st.cfg.widgets.calendar || st.cfg.widgets.music { Act::Set(std::rc::Rc::new(|c| c.widgets.hidden ^= true)) } else { Act::Open(What::Settings(Page::Home)) };
     [
-        (g::CALENDAR, tr("Show or hide widgets"), Act::Set(std::rc::Rc::new(|c| c.widgets.hidden ^= true))),
+        (g::CALENDAR, tr("Show or hide widgets"), widgets),
         (g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
         (g::WINDOW, tr("Windows settings"), Act::Url("ms-settings:".into())),
         (g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -92,7 +94,7 @@ fn column(ui: &mut Ui) {
     for (n, (glyph, name, act)) in cluster(st).into_iter().enumerate() {
         let r = a.cut_top(BUTTON);
         // The first one says whether the widgets are out.
-        if n == 0 && !st.cfg.widgets.hidden {
+        if n == 0 && matches!(act, Act::Set(_)) && !st.cfg.widgets.hidden {
             ui.chosen(r.inset(1.0, 1.0), 19.0, 0.22);
         }
         ui.icon_button(r, glyph, name, act);
@@ -916,6 +918,9 @@ mod tests {
     #[test]
     fn the_settings_island_opens_a_column_of_four() {
         let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let mut st = st;
+        assert!(matches!(cluster(&st)[0].2, Act::Open(What::Settings(Page::Home))), "with no widget switched on it leads there");
+        st.cfg.widgets.calendar = true;
         let acts = cluster(&st).map(|c| c.2);
         assert!(matches!(acts[0], Act::Set(_)));
         assert!(matches!(&acts[1], Act::Url(u) if u.ends_with("taskmgr.exe")));
