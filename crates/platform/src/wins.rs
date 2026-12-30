@@ -848,9 +848,13 @@ const BELOW: i32 = 30000;
 /// The window all banners share. Its name depends on the language, and the notification centre belongs to the same
 /// program, but is narrower.
 fn is_banner(h: HWND) -> bool {
+    of_banners(h, banner_wide)
+}
+/// Whether it belongs to the program of the banners, and its width fits.
+fn of_banners(h: HWND, fits: impl Fn(i32, u32) -> bool) -> bool {
     unsafe {
         let (mut r, mut p) = (RECT::default(), 0);
-        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !banner_wide(r.right - r.left, GetDpiForWindow(h)) {
+        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !fits(r.right - r.left, GetDpiForWindow(h)) {
             return false;
         }
         GetWindowThreadProcessId(h, Some(&mut p));
@@ -859,6 +863,11 @@ fn is_banner(h: HWND) -> bool {
 }
 fn banner_wide(w: i32, dpi: u32) -> bool {
     (w * 96 - 396 * dpi as i32).abs() <= 2 * 96
+}
+/// The first banner after Windows has made the window anew is shown before it has its size. Its moves have to be
+/// followed all the same, or it stays.
+fn may_be_banner(w: i32, dpi: u32, shown: bool) -> bool {
+    banner_wide(w, dpi) || shown && w == 0
 }
 fn put(h: HWND, x: i32, y: i32) {
     let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
@@ -904,7 +913,7 @@ pub fn watch(post: Post<Change>) {
             return;
         }
         let what = match ev {
-            EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED if (NO_BANNERS.load(Relaxed) || BANNERS.get().is_some()) && is_banner(h) => return banner(h, ev == EVENT_OBJECT_UNCLOAKED),
+            EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED if (NO_BANNERS.load(Relaxed) || BANNERS.get().is_some()) && of_banners(h, |w, dpi| may_be_banner(w, dpi, ev == EVENT_OBJECT_UNCLOAKED)) => return banner(h, ev == EVENT_OBJECT_UNCLOAKED),
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
                 Change::Foreground
@@ -962,7 +971,8 @@ pub fn watch(post: Post<Change>) {
         }
         let e = EVENT_OBJECT_LOCATIONCHANGE;
         BANNERS.set(Some(unsafe { SetWinEventHook(e, e, None, Some(moved), 0, GetWindowThreadProcessId(h, None), WINEVENT_OUTOFCONTEXT) }));
-        if put_away(h) {
+        // Without its size it is left to `moved`.
+        if is_banner(h) && put_away(h) {
             tell(Change::Banner);
         }
     }
@@ -1038,6 +1048,12 @@ mod tests {
         // As measured at 175 %.
         assert!(banner_wide(693, 168) && !banner_wide(630, 168) && !banner_wide(1, 168));
         assert!(banner_wide(396, 96) && banner_wide(495, 120) && !banner_wide(360, 96));
+    }
+    #[test]
+    fn a_new_banner_may_be_shown_before_it_has_its_size() {
+        assert!(may_be_banner(0, 192, true), "the first one after Windows has made the window");
+        assert!(may_be_banner(792, 192, true) && may_be_banner(792, 192, false));
+        assert!(!may_be_banner(0, 192, false) && !may_be_banner(720, 192, true));
     }
     #[test]
     fn the_next_screen_goes_round() {
