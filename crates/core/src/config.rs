@@ -501,6 +501,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// The pill leaves the bar and stays at the top of the screen, where pointing at it opens it.
+    pub pill_top: bool,
     /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,
     pub left: Vec<Island>,
@@ -1156,11 +1158,18 @@ impl Default for Look {
         }
     }
 }
+impl Bar {
+    /// Whether the pill has left the bar. Not for a bar that is at the top itself.
+    pub fn pill_apart(&self) -> bool {
+        self.pill_top && self.edge != Edge::Top
+    }
+}
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            pill_top: false,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             left: vec![],
             right: vec![],

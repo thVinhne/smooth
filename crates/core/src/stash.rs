@@ -61,6 +61,18 @@ pub struct StashItem {
     pub picture: Option<Picture>,
 }
 
+/// What the tab in the home panel shows of what is kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kept {
+    #[default]
+    Pictures,
+    Videos,
+    Files,
+}
+impl Kept {
+    pub const ALL: [Kept; 3] = [Kept::Pictures, Kept::Videos, Kept::Files];
+}
+
 /// A part of the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
@@ -81,6 +93,15 @@ impl StashItem {
             StashKind::Image(p) => Some(p),
             StashKind::Files(f) => f.iter().find(|f| is_picture(f)).map(String::as_str),
             _ => None,
+        }
+    }
+    /// Whether it is shown among these. Words, links and codes are among none of them.
+    pub fn among(&self, kept: Kept) -> bool {
+        let video = matches!(&self.kind, StashKind::Files(f) if f.iter().any(|f| is_video(f)));
+        match kept {
+            Kept::Videos => video,
+            Kept::Pictures => !video && self.face().is_some(),
+            Kept::Files => !video && self.face().is_none() && matches!(self.kind, StashKind::Files(_)),
         }
     }
     pub fn shot(&self) -> bool {
@@ -193,6 +214,12 @@ pub fn read_text(lines: &[String]) -> String {
         (0..c.len()).filter(|&i| !(c[i] == ' ' && sign(c[i - 1]) && sign(c[i + 1]))).map(|i| c[i]).collect::<String>()
     };
     lines.iter().map(joined).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\r\n")
+}
+
+/// Is this file a video, by its name?
+pub fn is_video(path: &str) -> bool {
+    let end = path.rsplit(['\\', '/']).next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
+    matches!(end.as_deref(), Some("mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "m4v" | "flv" | "mpg" | "mpeg" | "3gp"))
 }
 
 /// Is this file a picture, by its name?
@@ -323,6 +350,12 @@ impl Stash {
         self.items = keep;
         images(&gone)
     }
+    /// The same for one kind alone.
+    pub fn clear_among(&mut self, kept: Kept) -> Vec<String> {
+        let (gone, keep) = std::mem::take(&mut self.items).into_iter().partition(|i| !i.pinned && i.among(kept));
+        self.items = keep;
+        images(&gone)
+    }
     /// What fits a query, pinned ones first, then the newest. Every word has to be in there somewhere.
     pub fn find(&self, query: &str, sort: Sort) -> Vec<u64> {
         let words: Vec<String> = query.split_whitespace().map(plain).collect();
@@ -350,6 +383,31 @@ fn images(v: &[StashItem]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_is_kept_is_told_apart() {
+        let item = |kind| StashItem { id: 1, at: 0, pinned: false, kind, picture: None };
+        let files = |f: &[&str]| item(StashKind::Files(f.iter().map(|f| f.to_string()).collect()));
+        let of = |i: &StashItem| Kept::ALL.into_iter().filter(|k| i.among(*k)).collect::<Vec<_>>();
+        assert_eq!(of(&item(StashKind::Image("a.png".into()))), [Kept::Pictures]);
+        assert_eq!(of(&files(&[r"C:\a\photo.JPG"])), [Kept::Pictures]);
+        assert_eq!(of(&files(&[r"C:\a\Screen Recording.MP4"])), [Kept::Videos]);
+        assert_eq!(of(&files(&["notes.pdf"])), [Kept::Files]);
+        // Several at once go where the first of the watched or seen among them belongs, videos first.
+        assert_eq!(of(&files(&["a.pdf", "b.png", "c.mkv"])), [Kept::Videos]);
+        let text = item(StashKind::Text("https://example.com/clip.mp4".into()));
+        assert!(of(&text).is_empty(), "words and links are in the window of what was copied");
+    }
+    #[test]
+    fn clearing_one_kind_leaves_the_others() {
+        let mut s = Stash::default();
+        s.push(StashKind::Files(vec!["a.mp4".into()]), 1, None);
+        s.push(StashKind::Files(vec!["b.pdf".into()]), 2, None);
+        s.push(StashKind::Image("c.png".into()), 3, None);
+        s.push(StashKind::Text("words".into()), 4, None);
+        assert_eq!(s.clear_among(Kept::Pictures), ["c.png"]);
+        assert!(s.clear_among(Kept::Videos).is_empty());
+        assert_eq!(s.items.len(), 2, "the file and the words stay");
+    }
     #[test]
     fn a_picture_on_no_list_goes_after_a_while() {
         let dir = std::env::temp_dir().join(format!("smooth-strays-{}", std::process::id()));

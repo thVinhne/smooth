@@ -37,7 +37,11 @@ pub fn mirrored(st: &State) -> bool {
 /// upright bar there is room enough without that.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let bar = &st.cfg.bar;
-    let (edge, margin) = (bar.edge, bar.distance);
+    if crate::state::is_top(ctx.monitor) {
+        ctx.apps = 0;
+        return at_the_top(st, sh, *ctx, grown);
+    }
+    let (edge, margin) = (st.edge(ctx.monitor), bar.distance);
     let (width, grown) = (edge.turn((ctx.w, ctx.h)).0, grown.filter(|_| !edge.upright()));
     let order: Vec<_> = st.islands_on(ctx.monitor).collect();
     let at = |i: Island| order.iter().position(|o| *o == i).unwrap_or(0);
@@ -101,7 +105,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, edge.place((ctx.w, ctx.h), Seat { at: p.x, len: p.w, off: margin + (bar::PILL_H - rest) / 2.0, deep }))
     };
     let mut out: Vec<_> = placed.into_iter().map(place).collect();
-    if edge.upright() && !st.pill_away(ctx.monitor) {
+    if edge.upright() && !st.pill_away(ctx.monitor) && !st.pill_elsewhere(ctx.monitor) {
         lay_pill(st, sh, *ctx, &mut out);
     }
     if mirrored(st) {
@@ -110,6 +114,16 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     out
 }
+/// The pill that left the bar stays in the middle of the top.
+fn at_the_top(st: &State, sh: &Shared, ctx: Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    let grown = grown.filter(|g| g.0 == Island::Pill).map(|g| g.1);
+    if grown.is_none() && st.pill_away(ctx.monitor) {
+        return vec![];
+    }
+    let (len, deep) = grown.unwrap_or_else(|| (bar::size(st, sh, ctx, Island::Pill).0, bar::pill_height(st, ctx.monitor)));
+    let at = ((ctx.w - len) / 2.0).round();
+    vec![(Island::Pill, Edge::Top.place((ctx.w, ctx.h), Seat { at, len, off: st.cfg.bar.distance, deep }))]
+}
 /// Whether the pill tells something next to an upright bar that has no place for it at rest.
 fn tells_beside(st: &State, monitor: isize) -> bool {
     st.cfg.pill.at_rest == AtRest::Nothing && st.pill_rest() == Pill::Idle && st.pill_lies(monitor)
@@ -117,7 +131,7 @@ fn tells_beside(st: &State, monitor: isize) -> bool {
 /// The pill of an upright bar reaches over the windows as far as it needs to, around its place in the column. So nothing
 /// that it tells moves the others.
 fn lay_pill(st: &State, sh: &Shared, ctx: Ctx, all: &mut Vec<(Island, Rect)>) {
-    let (edge, screen, margin) = (st.cfg.bar.edge, (ctx.w, ctx.h), st.cfg.bar.distance);
+    let (edge, screen, margin) = (st.edge(ctx.monitor), (ctx.w, ctx.h), st.cfg.bar.distance);
     let (len, deep) = edge.turn(bar::size(st, sh, ctx, Island::Pill));
     match all.iter_mut().find(|p| p.0 == Island::Pill) {
         Some((_, r)) => {
@@ -132,13 +146,13 @@ fn lay_pill(st: &State, sh: &Shared, ctx: Ctx, all: &mut Vec<(Island, Rect)>) {
 
 /// How far from the edge a floating panel starts. Keeps the whole row clear, even when a notification makes the pill taller.
 fn inset(st: &State, monitor: isize) -> f32 {
-    let pill = if st.cfg.bar.edge.upright() { bar::PILL_H } else { bar::pill_height(st, monitor) };
+    let pill = if st.edge(monitor).upright() { bar::PILL_H } else { bar::pill_height(st, monitor) };
     st.cfg.bar.distance + pill + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
 }
 /// How tall a panel of an island can be.
 pub fn room(st: &State, ctx: Ctx) -> f32 {
     // Beside an upright bar it has all of the height.
-    let over_the_bar = st.cfg.bar.floating_panels && !st.cfg.bar.edge.upright();
+    let over_the_bar = st.cfg.bar.floating_panels && !st.edge(ctx.monitor).upright();
     ctx.h - if over_the_bar { inset(st, ctx.monitor) + MARGIN } else { 24.0 }
 }
 /// The same island expands in place or anchors the floating widget.
@@ -159,12 +173,12 @@ pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
 /// Islands that are switched on and find no room on a screen.
 pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
     let there = islands(st, sh, &mut ctx, None);
-    let empty = |i: Island| i == Island::Tray && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
+    let empty = |i: Island| i == Island::Tray && st.edge(ctx.monitor).turn(bar::size(st, sh, ctx, i)).0 == 0.0;
     st.islands_on(ctx.monitor).filter(|i| !empty(*i) && !there.iter().any(|t| t.0 == *i)).collect()
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.
 pub fn alone(st: &State, ctx: Ctx, len: f32) -> f32 {
-    let whole = st.cfg.bar.edge.turn((ctx.w, ctx.h)).0;
+    let whole = st.edge(ctx.monitor).turn((ctx.w, ctx.h)).0;
     let far = (whole - st.cfg.bar.distance - len).floor();
     match st.cfg.bar.zone(Island::Pill) {
         Some(Zone::Left) => {
@@ -202,7 +216,7 @@ fn within(ctx: Ctx, r: Rect) -> Rect {
     rect(near(r.x, ctx.w - r.w), near(r.y, ctx.h - r.h), r.w, r.h)
 }
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let (edge, inset) = (st.cfg.bar.edge, inset(st, ctx.monitor));
+    let (edge, inset) = (st.edge(ctx.monitor), inset(st, ctx.monitor));
     let ((width, height), (len, deep)) = (edge.turn((ctx.w, ctx.h)), edge.turn(size));
     let len = len.min((width - 2.0 * MARGIN).max(1.0));
     let deep = deep.min((height - inset - MARGIN).max(1.0));
@@ -212,14 +226,14 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
-    let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
+    let (edge, screen) = (st.edge(ctx.monitor), (ctx.w, ctx.h));
     let (from, (len, deep)) = (edge.seat(screen, from), edge.turn(s));
     let off = from.far().max(st.cfg.bar.distance + bar::PILL_H - 3.0) + gap;
     within(ctx, edge.place(screen, Seat { at: from.middle() - len / 2.0, len, off, deep }))
 }
 /// A menu at a point: beside the pointer, where one reads on, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
-    let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
+    let (edge, screen) = (st.edge(ctx.monitor), (ctx.w, ctx.h));
     let point = edge.seat(screen, rect(x, y, 0.0, 0.0));
     if point.off < strip(st) {
         return above(st, ctx, edge.place(screen, Seat { off: strip(st), ..point }), s, 4.0);
@@ -235,7 +249,7 @@ pub fn follow_island(edge: Edge, at: (f32, f32), was: Rect, is: Rect) -> (f32, f
 pub fn corner(st: &State, ctx: Ctx, c: Corner, s: (f32, f32)) -> Rect {
     let left = matches!(c, Corner::TopLeft | Corner::BottomLeft);
     let top = matches!(c, Corner::TopLeft | Corner::TopRight);
-    let far = |edge: Edge| if st.cfg.bar.edge == edge { strip(st) + MARGIN } else { MARGIN };
+    let far = |edge: Edge| if st.edge(ctx.monitor) == edge { strip(st) + MARGIN } else { MARGIN };
     let x = if left { far(Edge::Left) } else { ctx.w - s.0 - far(Edge::Right) };
     rect(x, if top { far(Edge::Top) } else { ctx.h - s.1 - far(Edge::Bottom) }, s.0, s.1)
 }
@@ -257,6 +271,21 @@ mod tests {
     use smooth_core::config::DiskShows;
     use smooth_platform::power::Battery;
     use smooth_platform::stats::{Disk, Stats};
+    #[test]
+    fn the_pill_at_the_top_is_alone_in_the_middle() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let sh = shared();
+        st.cfg.bar.pill_top = true;
+        let mut bar = ctx;
+        assert!(islands(&st, &sh, &mut bar, None).iter().all(|p| p.0 != Island::Pill), "the bar has none");
+        let mut top = Ctx { monitor: crate::state::top_of(ctx.monitor), ..ctx };
+        let there = islands(&st, &sh, &mut top, None);
+        let [(Island::Pill, r)] = there[..] else { panic!("{there:?}") };
+        assert_eq!((r.y, (r.cx() - 960.0).abs() <= 1.0), (st.cfg.bar.distance, true), "{r:?}");
+        // Opened, it grows down from there.
+        let open = islands(&st, &sh, &mut top, Some((Island::Pill, (600.0, 400.0))))[0].1;
+        assert_eq!((open.x, open.y, open.w, open.h), (660.0, st.cfg.bar.distance, 600.0, 400.0));
+    }
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))

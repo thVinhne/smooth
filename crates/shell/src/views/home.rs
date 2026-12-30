@@ -5,7 +5,8 @@ use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{countdown, minutes, part, Part};
 use smooth_core::i18n::{capital, pair, tr, weekday_short};
-use smooth_core::stash::StashKind;
+use smooth_core::stash::{Kept, StashItem, StashKind};
+use smooth_core::toast::Family;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
@@ -97,7 +98,16 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
 /// How tall the list has to be for all that waits there. The same for every tab, so that they stay where they are when
 /// another one is chosen. What was copied is always a lot, and has a window of its own.
 fn needs(st: &State) -> f32 {
-    tabs(st).into_iter().map(|t| if t == Tab::Stash { 0.0 } else { rows(st, t) as f32 * row_height(t) + if t == Tab::Todo { 42.0 } else { 34.0 } }).fold(0.0, f32::max)
+    tabs(st)
+        .into_iter()
+        .map(|t| match t {
+            Tab::Stash => 0.0,
+            Tab::Todo => rows(st, t) as f32 * row_height(t) + 42.0,
+            // By all of them, so that the panel keeps its height from one family to the next. Their buttons stand above.
+            Tab::Notes if !st.notes.is_empty() => st.notes.len() as f32 * row_height(t) + 70.0,
+            _ => rows(st, t) as f32 * row_height(t) + 34.0,
+        })
+        .fold(0.0, f32::max)
 }
 /// Whether the whole month leaves no room for the lists.
 pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
@@ -186,13 +196,47 @@ pub fn draw(ui: &mut Ui) {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
+        if on == Tab::Stash && !st.stash.items.is_empty() {
+            let kinds = Kept::ALL.map(|k| {
+                let name = match k {
+                    Kept::Pictures => tr("Pictures"),
+                    Kept::Videos => tr("Videos"),
+                    Kept::Files => tr("Files"),
+                };
+                (name.to_string(), st.kept == k, Act::Kept(k))
+            });
+            ui.segments(list.cut_top(30.0), &kinds);
+            list.cut_top(6.0);
+        }
+        if on == Tab::Notes && !st.notes.is_empty() {
+            let families = Family::ALL.map(|f| {
+                let name = match f {
+                    Family::Windows => "Windows",
+                    Family::Agents => tr("Agents"),
+                    Family::Others => tr("Others"),
+                };
+                let n = st.notes.iter().filter(|n| family_of(n) == f).count();
+                (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, st.family() == Some(f), Act::From(f))
+            });
+            ui.segments(list.cut_top(30.0), &families);
+            list.cut_top(6.0);
+        }
         let rows = rows(st, on);
         if on == Tab::Notes && rows > 0 {
-            ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
+            // Only what shows goes.
+            let shown: Vec<u32> = st.notes.iter().filter(|n| Some(family_of(n)) == st.family()).map(|n| n.id).collect();
+            // Where nothing else is there, Windows can be asked to clear the whole list at once.
+            let act = if shown.len() == st.notes.len() { Act::NotesClear } else { Act::NotesDismiss(shown) };
+            ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, act);
             list.cut_bottom(6.0);
         }
         if rows == 0 {
             match on {
+                Tab::Stash if !st.stash.items.is_empty() => {
+                    let more = list.cut_bottom(28.0).center(170.0, 28.0);
+                    ui.empty(list, g::STASH, tr("Nothing of this kind"), "");
+                    ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
+                }
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::Notes if st.notes_denied => {
@@ -200,6 +244,7 @@ pub fn draw(ui: &mut Ui) {
                     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
                     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
                 }
+                Tab::Notes if !st.notes.is_empty() => ui.empty(list, g::BELL, tr("Nothing of this kind"), ""),
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
                 Tab::Lyrics => no_words(ui, list),
             }
@@ -461,11 +506,15 @@ fn timer(ui: &mut Ui, r: Rect) {
 
 fn rows(st: &State, t: Tab) -> usize {
     match t {
-        Tab::Stash => st.stash.items.len(),
+        Tab::Stash => kept(st).count(),
         Tab::Todo => st.todos.len(),
         Tab::Lyrics => st.lyrics.as_ref().map_or(0, |l| l.len()),
         Tab::Notes => st.note_rows().len(),
     }
+}
+/// What the tab of kept things shows, in the order of the list.
+fn kept(st: &State) -> impl Iterator<Item = &StashItem> {
+    st.stash.items.iter().filter(|i| i.among(st.kept))
 }
 fn row_height(t: Tab) -> f32 {
     match t {
@@ -492,7 +541,7 @@ pub fn body(ui: &mut Ui) {
     let h = row_height(t);
     match t {
         Tab::Stash => {
-            for i in &st.stash.items {
+            for i in kept(st) {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let title = super::clips::title(i);
@@ -518,7 +567,7 @@ pub fn body(ui: &mut Ui) {
             }
             let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
-            ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+            ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::KeptClear);
         }
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
@@ -750,7 +799,7 @@ mod tests {
         let easel = Easel::new();
         let mut st = state();
         st.tab = Tab::Notes;
-        let clear = |out: &Out| out.spots.iter().find(|s| matches!(s.act, Act::NotesClear)).map(|s| s.r);
+        let clear = |out: &Out| out.spots.iter().find(|s| s.label == tr("Clear everything")).map(|s| s.r);
         let ctx = screen(1080.0);
         assert!(clear(&easel.draw(&st, ctx, size(&st, ctx), draw)).is_none(), "nothing to clear");
         st.notes = notes(5);
@@ -758,6 +807,11 @@ mod tests {
         let (list, total) = out.body.unwrap();
         assert!(clear(&out).unwrap().y >= list.bottom());
         assert!(clear(&easel.draw(&st, ctx, (list.w, total), body)).is_none(), "one is enough");
+        // It takes what shows, and leaves the other families.
+        st.notes[1].app = "Claude".into();
+        let out = easel.draw(&st, ctx, size(&st, ctx), draw);
+        let gone = out.spots.iter().find(|s| s.label == tr("Clear everything")).map(|s| s.act.clone());
+        assert!(matches!(&gone, Some(Act::NotesDismiss(ids)) if ids[..] == [1, 3, 4, 5]), "one of another family stays");
     }
     #[test]
     fn older_ones_of_a_sender_wait_behind_the_newest() {
@@ -790,7 +844,8 @@ mod tests {
         let few = size(&st, screen(1080.0)).1;
         assert_eq!(list(&st, 1080.0), LIST);
         st.notes = notes(5);
-        let five = 5.0 * row_height(Tab::Notes) + 34.0;
+        // With the button to clear them, and above them those of the families.
+        let five = 5.0 * row_height(Tab::Notes) + 70.0;
         assert_eq!((list(&st, 1080.0), size(&st, screen(1080.0)).1), (five, few + five - LIST));
         st.tab = Tab::Notes;
         assert_eq!(list(&st, 1080.0), five, "the tabs stay where they are, whichever is chosen");

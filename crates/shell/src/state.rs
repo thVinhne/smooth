@@ -4,7 +4,7 @@ use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::calendars::{self, Day};
 use smooth_core::color::{Color, Contrast, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
+use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Edge, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -312,6 +312,10 @@ pub enum Act {
     /// Go to a video call.
     Join(String),
     Tab(Tab),
+    Kept(smooth_core::stash::Kept),
+    From(smooth_core::toast::Family),
+    /// Remove what is kept of the kind on show.
+    KeptClear,
     /// Change the settings for this screen, or for all.
     Only(Option<String>),
     /// Copy it and put it where the user was writing.
@@ -753,6 +757,10 @@ pub struct State {
 
     // The interface itself.
     pub tab: Tab,
+    /// Which kind of the kept things the tab shows.
+    pub kept: smooth_core::stash::Kept,
+    /// Whose notifications the home panel shows. Until one is chosen, those of the newest.
+    pub from: Option<smooth_core::toast::Family>,
     pub day: Date,
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -950,6 +958,8 @@ impl State {
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
+            kept: Default::default(),
+            from: None,
             day: Date::of(now),
             month: false,
             drafts: Default::default(),
@@ -1130,10 +1140,15 @@ impl State {
     /// to keep apart.
     pub fn note_rows(&self) -> Vec<NoteRow> {
         let from: Vec<_> = self.notes.iter().map(|n| format!("{}\n{}\n{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""))).collect();
-        let groups = smooth_core::toast::groups(&from);
+        // Those of the family on show, by their place in the whole list.
+        let on = self.family();
+        let shown: Vec<usize> = (0..self.notes.len()).filter(|i| Some(family_of(&self.notes[*i])) == on).collect();
+        let theirs: Vec<String> = shown.iter().map(|i| from[*i].clone()).collect();
+        let groups: Vec<Vec<usize>> = smooth_core::toast::groups(&theirs).into_iter().map(|g| g.into_iter().map(|i| shown[i]).collect()).collect();
         let row = |i| NoteRow { i, behind: vec![], group: None, open: false };
-        if groups.len() < 2 {
-            return (0..from.len()).map(row).collect();
+        // One sender alone among everything needs no heap.
+        if smooth_core::toast::groups(&from).len() < 2 {
+            return shown.into_iter().map(row).collect();
         }
         let mut out = vec![];
         for g in groups {
@@ -1146,6 +1161,10 @@ impl State {
             }
         }
         out
+    }
+    /// The family whose notifications the home panel shows.
+    pub fn family(&self) -> Option<smooth_core::toast::Family> {
+        self.from.or_else(|| self.notes.first().map(family_of))
     }
     /// Is `filed` what Windows made of `balloon`, a message that came with a tray icon? Another app with the same words
     /// is not meant; a sender that is no app has no name to borrow.
@@ -1183,14 +1202,26 @@ impl State {
     pub fn start_folder(&self) -> Option<&Folder> {
         self.cfg.bar.start_pins.as_ref()?.folder(self.start_folder?)
     }
+    /// The edge of one screen. The pill that left the bar has a screen of its own, see `top_of`.
+    pub fn edge(&self, monitor: isize) -> Edge {
+        if is_top(monitor) {
+            Edge::Top
+        } else {
+            self.cfg.bar.edge
+        }
+    }
+    /// Whether the bar of this screen has given its pill away.
+    pub fn pill_elsewhere(&self, monitor: isize) -> bool {
+        self.cfg.bar.pill_apart() && !is_top(monitor)
+    }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
         let on = self.cfg.bar.apps_on;
-        self.bars.len() > 1 && (on == AppsOn::Own || on == AppsOn::MainAndOwn && monitor != self.main)
+        self.bars.len() > 1 && (on == AppsOn::Own || on == AppsOn::MainAndOwn && real(monitor) != self.main)
     }
     /// Whether a window counts as being on a screen. Those on a screen without a bar are with the main one, or no bar had them.
     fn belongs(&self, w: &os::wins::Win, monitor: isize) -> bool {
-        w.monitor == monitor || monitor == self.main && !self.bars.contains(&w.monitor)
+        w.monitor == real(monitor) || real(monitor) == self.main && !self.bars.contains(&w.monitor)
     }
     /// The screens that can differ from each other. One alone follows the settings for all of them.
     pub fn choice(&self) -> &[Display] {
@@ -1205,7 +1236,7 @@ impl State {
     }
     /// What the settings call a screen.
     fn key(&self, monitor: isize) -> &str {
-        self.choice().iter().find(|d| d.monitor == monitor).map_or("", |d| &d.key)
+        self.choice().iter().find(|d| d.monitor == real(monitor)).map_or("", |d| &d.key)
     }
     pub fn hide_on(&self, monitor: isize) -> Hide {
         self.cfg.bar.hide_on(self.key(monitor))
@@ -1213,7 +1244,11 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        let (top, elsewhere) = (is_top(monitor), self.pill_elsewhere(monitor));
+        self.cfg.bar.islands().filter(move |i| match *i {
+            Island::Pill => !elsewhere,
+            i => !top && self.cfg.bar.is_on(i, key),
+        })
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -1309,7 +1344,7 @@ impl State {
     }
     /// Is this a screen that tells about what is new?
     pub fn tells(&self, monitor: isize) -> bool {
-        self.told_on.is_none_or(|m| m == monitor)
+        self.told_on.is_none_or(|m| m == real(monitor))
     }
     /// The corner of that screen that has a card for the newest notification now.
     pub fn card(&self, monitor: isize) -> Option<Corner> {
@@ -1401,7 +1436,7 @@ impl State {
         let (what, now) = (self.pill(monitor), Instant::now());
         let news = [self.told_until, self.song_until.filter(|_| what == Pill::Media)].into_iter().flatten().any(|t| t > now);
         let more = what != self.pill_rest() || news || self.keys.is_some_and(|k| k.monitor == monitor);
-        self.cfg.bar.edge.upright() && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
+        self.edge(monitor).upright() && !self.pill_elsewhere(monitor) && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
     pub fn pill_away(&self, monitor: isize) -> bool {
@@ -1506,6 +1541,28 @@ impl State {
     }
 }
 
+pub fn family_of(n: &os::notify::Note) -> smooth_core::toast::Family {
+    smooth_core::toast::Family::of(&n.app, &n.aumid, n.source.is_some())
+}
+
+/// Marks the screen of the pill at the top. Handles of screens are 32 bits, so this one is free.
+const TOP: isize = 1 << 40;
+/// Whether this stands for the top of a screen, where only the pill is.
+pub fn is_top(monitor: isize) -> bool {
+    ((monitor >> 40) ^ (monitor >> (isize::BITS - 1))) & 1 == 1
+}
+/// The screen itself.
+pub fn real(monitor: isize) -> isize {
+    if is_top(monitor) {
+        monitor ^ TOP
+    } else {
+        monitor
+    }
+}
+pub fn top_of(monitor: isize) -> isize {
+    real(monitor) ^ TOP
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -1603,6 +1660,29 @@ pub mod tests {
         st.opened = vec![11, 10];
         assert_eq!(shown(&st, 1), "pin0 a1 a1 b1 c1");
         assert_eq!(st.tasks_on(1).iter().filter_map(|t| st.one(t)).map(|w| w.hwnd).collect::<Vec<_>>(), [11, 10, 12, 13]);
+    }
+    #[test]
+    fn the_pill_can_live_at_the_top_by_itself() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        // A handle of a screen can be negative.
+        for m in [65537, -65537] {
+            let top = top_of(m);
+            assert!(is_top(top) && !is_top(m), "{m}");
+            assert_eq!((real(top), real(m), top_of(top)), (m, m, top), "{m}");
+        }
+        let (bar, top) = (65537, top_of(65537));
+        assert!(st.islands_on(bar).any(|i| i == Island::Pill));
+        st.cfg.bar.pill_top = true;
+        st.cfg.bar.hide = Hide::Always;
+        assert!(st.islands_on(bar).all(|i| i != Island::Pill), "the bar gives it up");
+        assert_eq!(st.islands_on(top).collect::<Vec<_>>(), [Island::Pill]);
+        assert_eq!((st.edge(bar), st.edge(top)), (Edge::Bottom, Edge::Top));
+        assert_eq!((st.hide_on(bar), st.hide_on(top)), (Hide::Always, Hide::Always), "it hides as the bar does");
+        st.told_on = Some(bar);
+        assert!(st.tells(top), "it is the same screen");
+        // Beside a bar that is at the top itself it would lie on it.
+        st.cfg.bar.edge = Edge::Top;
+        assert!(st.islands_on(bar).any(|i| i == Island::Pill) && !st.pill_elsewhere(bar));
     }
     #[test]
     fn screens_are_told_apart() {

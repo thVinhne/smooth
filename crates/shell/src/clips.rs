@@ -143,6 +143,11 @@ impl App {
     }
     pub fn keep(&mut self, k: StashKind) {
         self.keep_as(k, None);
+        // Show the kind of what has just come, or it might seem to be gone.
+        let new = self.st.stash.items.first();
+        if let Some(kind) = new.and_then(|i| smooth_core::stash::Kept::ALL.into_iter().find(|k| i.among(*k))) {
+            self.st.kept = kind;
+        }
     }
     fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
         let gone = self.st.stash.push(k, util::now(), p);
@@ -412,6 +417,7 @@ impl App {
     pub fn take_off(&mut self) {
         let Some(f) = self.flight.take() else { return };
         let m = util::monitor_at(f.at.0, f.at.1);
+        let m = if self.st.cfg.bar.pill_apart() { top_of(m) } else { m };
         let (st, motion) = (&self.st, self.motion);
         let time = self.screens.iter_mut().find(|s| s.m.id == m).and_then(|s| s.fly(st, motion, &f));
         // Switch from the moving picture to the thumbnail in the same compositor update.

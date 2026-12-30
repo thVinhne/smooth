@@ -100,7 +100,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
     match &p.what {
         What::Settings(_) => layout::aside(ctx, s, st.settings_at).0,
         What::Switcher if st.cfg.switcher.place == SwitcherAt::Bar => {
-            let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
+            let (edge, screen) = (st.edge(ctx.monitor), (ctx.w, ctx.h));
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
             layout::above(st, ctx, edge.place(screen, middle), s, 10.0)
         }
@@ -136,6 +136,19 @@ fn pin(desk: &ContainerVisual, edge: Edge, m: &Monitor) -> Result<()> {
     };
     desk.SetRelativeOffsetAdjustment(Vector3 { X: x, Y: y, Z: 0.0 })?;
     desk.SetOffset(Vector3 { X: -x * m.w as f32, Y: -y * m.h as f32, Z: 0.0 })
+}
+
+/// The strip between a panel at the top and the edge of the screen. It belongs to the panel, as it did to the pill the
+/// panel grew out of: or the pointer that opened it would be outside at once, and it would close and open for ever.
+fn above_the_panel(panel: Rect) -> Rect {
+    rect(panel.x, 0.0, panel.w, panel.y)
+}
+
+/// From where to where along the top edge the pointer is at the pill, and `wider` on each side. `pill`: where it is, or
+/// was when it had something to show; `width`: that of the screen.
+fn pill_span(pill: Option<Rect>, width: f32, wider: f32) -> (f32, f32) {
+    let (from, to) = pill.map_or(((width - 120.0) / 2.0, (width + 120.0) / 2.0), |p| (p.x, p.right()));
+    (from - wider, to + wider)
 }
 
 /// How much of the bar a screen shows.
@@ -292,7 +305,7 @@ impl Overlay {
         })
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize, covered: bool, game: bool) -> Result<Overlay> {
-        let (scale, edge) = (m.scale * st.cfg.general.size / 100.0, st.cfg.bar.edge);
+        let (scale, edge) = (m.scale * st.cfg.general.size / 100.0, st.edge(m.id));
         let c = &gfx.compositor;
         // Not the topmost layer: live pictures of windows go above it.
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
@@ -491,7 +504,7 @@ impl Overlay {
             Backing::Filled => self.filled,
             Backing::Always => !self.kept_off,
         };
-        wanted && self.side == Side::Here
+        wanted && self.side == Side::Here && !is_top(self.m.id)
     }
     /// All that is kept free for the bar, in pixels: exactly as deep as `reserve` has it, or a line of the desktop would show.
     /// `over`: so much larger on all sides but the one towards the windows.
@@ -575,7 +588,9 @@ impl Overlay {
         }
         // Where the pill comes out.
         const SIZE: (f32, f32) = (120.0, 3.0);
-        let place = Seat { at: layout::alone(st, self.ctx, SIZE.0), len: SIZE.0, off: SIZE.1, deep: SIZE.1 };
+        // At the top the pill is always in the middle.
+        let at = if is_top(self.m.id) { ((self.ctx.w - SIZE.0) / 2.0).round() } else { layout::alone(st, self.ctx, SIZE.0) };
+        let place = Seat { at, len: SIZE.0, off: SIZE.1, deep: SIZE.1 };
         line.go(px(self.edge.place((self.ctx.w, self.ctx.h), place), self.scale), SIZE.1 * self.scale / 2.0, None, time)
     }
 
@@ -596,7 +611,7 @@ impl Overlay {
                 layout::hold(st, self.ctx, &mut places, Island::Status, x);
             }
         }
-        if self.alone {
+        if self.alone && !is_top(self.m.id) {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
                 p.1 = edge.slide(p.1, layout::alone(st, self.ctx, edge.turn((p.1.w, p.1.h)).0));
             }
@@ -860,7 +875,7 @@ impl Overlay {
 
     /// The corner of this screen that a notification shows in now, if it has a card.
     pub fn card(&self, st: &State) -> Option<Corner> {
-        st.card(self.m.id).filter(|_| !self.kept_off || st.cfg.alerts.over_full)
+        st.card(self.m.id).filter(|_| !is_top(self.m.id) && !self.kept_off || st.cfg.alerts.over_full)
     }
 
     /// The picture of a carried window, if any of it is on this screen.
@@ -1001,6 +1016,16 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
+    /// Whether a point of the desktop is where the pill at the top is called from, or `wider` than that on each side. A
+    /// bar is called from all of its edge.
+    pub fn over_the_pill(&self, (x, _): (i32, i32), wider: f32) -> bool {
+        if !is_top(self.m.id) {
+            return true;
+        }
+        let (from, to) = pill_span(self.island(Island::Pill), self.ctx.w, wider);
+        (from..to).contains(&((x - self.m.x) as f32 / self.scale))
+    }
+
     /// How thick the part of a hidden bar is that waits for the pointer.
     fn strip(&self) -> i32 {
         (2.0 * self.scale).round().max(2.0) as i32
@@ -1017,6 +1042,11 @@ impl Overlay {
             // A thread at the edge brings the bar back.
             let r = strip_rect(&Monitor { x: 0, y: 0, ..self.m.clone() }, self.edge, self.strip());
             v.push(match self.edge {
+                // Under the pill at the top alone: the rest of that edge is for the windows there.
+                _ if is_top(self.m.id) => {
+                    let (from, to) = pill_span(self.island(Island::Pill), self.ctx.w, 0.0);
+                    ((from * k) as i32, r.top, (to * k).ceil() as i32, r.bottom, 0)
+                }
                 Edge::Right => (r.left, r.top + self.spared, r.right, r.bottom, 0),
                 _ => (r.left, r.top, r.right - self.spared, r.bottom, 0),
             });
@@ -1029,6 +1059,10 @@ impl Overlay {
         for r in resting {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+        }
+        for (_, s) in self.bar.iter().filter(|b| is_top(self.m.id) && !matches!(b.1.what, What::Island(_))) {
+            let r = px(above_the_panel(s.rect), k);
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32 + 1, 0));
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
@@ -1140,7 +1174,11 @@ impl Overlay {
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || {
-                let What::Island(i) = f.what else { return None };
+                let What::Island(i) = f.what else {
+                    // On the strip above a panel at the top: the empty rim of the panel.
+                    let grown = is_top(self.m.id) && matches!(s, Slot::Bar(_)) && above_the_panel(f.rect).contains(x, y);
+                    return grown.then_some((x - f.rect.x, 0.0));
+                };
                 if !self.to_the_edge(st, i, f.rect).contains(x, y) {
                     return None;
                 }
@@ -1559,6 +1597,27 @@ fn pixels(r: Rect, scale: f32, (x, y): (i32, i32)) -> Option<[i16; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_pill_at_the_top_is_called_from_its_own_place_alone() {
+        let pill = Some(rect(880.0, 4.0, 160.0, 40.0));
+        let over = |x: f32, wider: f32| {
+            let (from, to) = pill_span(pill, 1920.0, wider);
+            (from..to).contains(&x)
+        };
+        assert!(over(880.0, 0.0) && over(960.0, 0.0) && over(1039.0, 0.0));
+        assert!(!over(879.0, 0.0) && !over(1041.0, 0.0) && !over(100.0, 0.0) && !over(1800.0, 0.0), "not the rest of the edge");
+        assert!(over(830.0, 72.0), "it stays a little longer for a pointer beside it");
+        // Without anything to show it has no size, but still a place.
+        assert_eq!(pill_span(None, 1920.0, 0.0), (900.0, 1020.0));
+    }
+    #[test]
+    fn a_panel_at_the_top_keeps_the_pointer_that_opened_it() {
+        // The pointer rests on the edge itself, above the panel that the pill has become.
+        let panel = rect(660.0, 4.0, 600.0, 400.0);
+        let gap = above_the_panel(panel);
+        assert!(gap.contains(960.0, 0.0) && gap.contains(661.0, 3.9), "{gap:?}");
+        assert!(!gap.contains(650.0, 0.0) && !gap.contains(960.0, 6.0), "only the strip over it: {gap:?}");
+    }
     #[test]
     fn an_icon_has_a_place_on_the_desktop() {
         let icon = rect(300.0, 20.0, 24.0, 24.0);

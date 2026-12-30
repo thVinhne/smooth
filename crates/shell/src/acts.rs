@@ -365,6 +365,20 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
+            Act::Kept(kept) => {
+                self.st.kept = kept;
+                self.dirty |= topic::VIEW;
+            }
+            Act::From(family) => {
+                self.st.from = Some(family);
+                self.st.unfolded = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::KeptClear => {
+                let gone = self.st.stash.clear_among(self.st.kept);
+                self.forget_pictures(gone);
+                self.dirty |= topic::LISTS | topic::VIEW;
+            }
             Act::Only(key) => {
                 self.st.only = key;
                 self.dirty |= topic::VIEW;
