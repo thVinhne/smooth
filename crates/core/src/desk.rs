@@ -1,5 +1,16 @@
 //! Where the widgets on the desktop go. Not in the original: see `CUSTOM.md`.
 
+use crate::date::Date;
+
+/// The day that is chosen after today has changed: it goes on with today, unless another one was chosen.
+pub fn follow_today(day: Date, was_today: Date, today: Date) -> Date {
+    if day == was_today {
+        today
+    } else {
+        day
+    }
+}
+
 /// A screen as left, top, width and height, in pixels of the desktop.
 pub type Screen = (i32, i32, i32, i32);
 
@@ -21,6 +32,12 @@ mod tests {
     fn widgets_start_at_the_top_right_one_under_the_other() {
         assert_eq!(default_at(S, (768, 900), 0, 40), [2072, 40]);
         assert_eq!(default_at(S, (768, 300), 940, 40), [2072, 980]);
+    }
+    #[test]
+    fn the_chosen_day_goes_on_with_today_unless_another_was_chosen() {
+        let d = |day| Date::new(2026, 12, day);
+        assert_eq!(follow_today(d(30), d(30), d(31)), d(31));
+        assert_eq!(follow_today(d(5), d(30), d(31)), d(5));
     }
     #[test]
     fn a_widget_stays_on_the_screen() {

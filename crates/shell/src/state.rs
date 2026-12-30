@@ -27,6 +27,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// A widget on the desktop. Not in the original: see `CUSTOM.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeskWidget {
+    Calendar,
+    Music,
+}
+
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
@@ -48,6 +55,8 @@ pub enum What {
     Switcher,
     Quick(Quick),
     Widget(Island),
+    /// One that stays on the desktop.
+    Desk(DeskWidget),
     Weather,
     /// The windows of one app.
     Windows(String),

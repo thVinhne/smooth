@@ -113,7 +113,7 @@ pub fn player_size(st: &State) -> (f32, f32) {
 }
 pub fn draw_player(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
-    media(ui, a.cut_top(116.0));
+    media(ui, a.cut_top(116.0), true);
     a.cut_top(10.0);
     if tab(ui.st) == Some(Tab::Lyrics) {
         match rows(ui.st, Tab::Lyrics) {
@@ -156,7 +156,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if parts.media {
-        media(ui, a.cut_top(116.0));
+        media(ui, a.cut_top(116.0), true);
         a.cut_top(10.0);
     }
     if parts.timer {
@@ -209,7 +209,7 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if st.cfg.home.calendar {
-        calendar(ui, a, parts.events, None);
+        calendar(ui, a, parts.events, None, true);
     }
 }
 
@@ -228,7 +228,23 @@ pub fn month_size(st: &State, ctx: Ctx) -> (f32, f32) {
 /// The month on its own, for the clock.
 pub fn month(ui: &mut Ui) {
     let a = ui.p.area().inset(PAD, PAD);
-    calendar(ui, a, month_events(ui.st, ui.ctx).0, Some(WEEKS));
+    calendar(ui, a, month_events(ui.st, ui.ctx).0, Some(WEEKS), true);
+}
+/// The month for the desktop. Its window takes no keys, so what is new is typed in the panel.
+pub fn desk_month(ui: &mut Ui) {
+    let a = ui.p.area().inset(PAD, PAD);
+    calendar(ui, a, month_events(ui.st, ui.ctx).0, Some(WEEKS), false);
+}
+pub fn desk_music_size() -> (f32, f32) {
+    (W, PAD * 2.0 + 116.0)
+}
+/// What plays, for the desktop: without the words of the song, and there also while nothing does.
+pub fn desk_music(ui: &mut Ui) {
+    let a = ui.p.area().inset(PAD, PAD);
+    match ui.st.track {
+        Some(_) => media(ui, a, false),
+        None => ui.empty(a, g::HEADPHONES, tr("Nothing is playing"), ""),
+    }
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -252,7 +268,7 @@ pub fn player_name(st: &State, source: &str) -> String {
     }
 }
 
-fn media(ui: &mut Ui, r: Rect) {
+fn media(ui: &mut Ui, r: Rect, lyrics: bool) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
@@ -293,7 +309,7 @@ fn media(ui: &mut Ui, r: Rect) {
         }
         top.cut_right(6.0);
     }
-    if has_lyrics(st) {
+    if lyrics && has_lyrics(st) {
         let on = tab(st) == Some(Tab::Lyrics);
         let b = top.cut_right(34.0);
         let b = rect(b.x, b.y - 3.0, 28.0, 28.0);
@@ -579,7 +595,7 @@ pub fn body(ui: &mut Ui) {
 }
 
 /// `fixed`: so many weeks of the whole month, whatever is chosen for the panel of the pill.
-fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
+fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>, typing: bool) {
     let (st, c) = (ui.st, ui.c);
     let (whole, weeks) = (fixed.is_some() || st.month, fixed.unwrap_or_else(|| weeks(st)));
     let today = st.today();
@@ -665,7 +681,12 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
     }
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+    let foot = a.cut_top(40.0);
+    if typing {
+        ui.field(foot, Field::Agenda, hint, Some(g::ADD), 13.0);
+    } else {
+        ui.button(foot, Some(g::ADD), tr("Add an event"), Kind::Normal, Act::Open(What::Calendar));
+    }
 }
 
 /// Where a row of the list of the day is.

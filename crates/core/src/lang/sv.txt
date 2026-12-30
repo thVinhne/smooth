@@ -953,3 +953,4 @@ Auto = Auto
 Every app = Alla appar
 W A S D in Alt+Tab = W A S D in Alt+Tab
 Move like the arrows until you type something else = Move like the arrows until you type something else
+Add an event = Add an event
