@@ -1,16 +1,19 @@
 //! The widgets on the desktop: a pair of windows for each, lying right above the desktop. Not in the original: see `CUSTOM.md`.
 
-use crate::overlay::Overlay;
-use crate::state::{DeskWidget, State, What};
-use crate::surface::{Cx, Surface};
+use crate::acts::At;
+use crate::app::App;
+use crate::overlay::{Overlay, Slot};
+use crate::state::{Act, DeskWidget, Slide, State, What};
+use crate::surface::{Cx, Place, Surface};
 use crate::ui::Ctx;
+use crate::win::{Button, Ev};
 use crate::{views, win};
 use smooth_compose::parts::Lens;
 use smooth_compose::{Backdrop, Gfx, GlassStyle};
 use smooth_core::config::Widgets;
 use smooth_core::date::Date;
 use smooth_core::desk::{default_at, follow_today, keep_inside, Screen};
-use smooth_core::rect;
+use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::util::{self, Monitor};
 use std::rc::Rc;
@@ -25,6 +28,22 @@ const MARGIN: f32 = 40.0;
 const RADIUS: f32 = 24.0;
 /// How much higher the calendar gets on a day with more planned than on a quiet one.
 const GROWS: f32 = 120.0;
+/// A widget that was moved less than this, in pixels, was only pressed.
+const STILL: i32 = 4;
+
+/// Where a widget goes that was taken at `from` and is now pulled to `to`.
+pub fn dragged(start: [i32; 2], from: (i32, i32), to: (i32, i32), size: (i32, i32), screen: Screen) -> [i32; 2] {
+    keep_inside([start[0] + to.0 - from.0, start[1] + to.1 - from.1], size, screen)
+}
+/// What the pointer is doing while it is down.
+#[derive(Default)]
+enum Hold {
+    #[default]
+    None,
+    Press(isize, Place),
+    Slide(isize, Slide, Rect, bool),
+    Move { win: isize, from: (i32, i32), start: [i32; 2] },
+}
 
 pub fn wanted(w: &Widgets) -> Vec<DeskWidget> {
     let on = [(DeskWidget::Calendar, w.calendar), (DeskWidget::Music, w.music)];
@@ -63,9 +82,27 @@ pub struct Desk {
     pub scale: f32,
     pub ctx: Option<Ctx>,
     today: Option<Date>,
+    hold: Hold,
 }
 
 impl Desk {
+    pub fn owns(&self, win: isize) -> bool {
+        self.panes.iter().any(|p| p.input == win)
+    }
+    fn index(&self, win: isize) -> Option<usize> {
+        self.panes.iter().position(|p| p.input == win)
+    }
+    /// A point of the desktop as a point of that card.
+    fn local(&self, i: usize, sx: i32, sy: i32) -> (f32, f32) {
+        let at = self.panes[i].at;
+        ((sx - at[0]) as f32 / self.scale, (sy - at[1]) as f32 / self.scale)
+    }
+    /// What needs both the card and the means to paint it again.
+    fn with<R>(&mut self, i: usize, st: &State, motion: Motion, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
+        let (Some(gfx), Some(ctx), Some(lens)) = (&self.gfx, self.ctx, &self.lens) else { return None };
+        let cx = Cx { gfx, st, motion, ctx, scale: self.scale, lens };
+        self.panes.get_mut(i).map(|p| f(&cx, &mut p.surface))
+    }
     pub fn shows(&self, k: DeskWidget) -> bool {
         self.panes.iter().any(|p| p.kind == k)
     }
@@ -175,6 +212,104 @@ impl Desk {
     }
 }
 
+impl App {
+    /// The mouse on a widget.
+    pub fn desk_input(&mut self, e: Ev) {
+        match e {
+            Ev::Move(h, sx, sy) => {
+                let Some(i) = self.desk.index(h) else { return };
+                let (x, y) = self.desk.local(i, sx, sy);
+                match &self.desk.hold {
+                    Hold::Move { win, from, start } if *win == h => {
+                        let at = dragged(*start, *from, (sx, sy), self.desk.panes[i].size, self.desk.screen);
+                        self.desk.put(i, at);
+                    }
+                    Hold::Slide(win, s, r, thick) if *win == h => {
+                        let (s, r, thick) = (s.clone(), *r, *thick);
+                        self.slide(&s, r, thick, x);
+                    }
+                    _ => {
+                        let _ = self.desk.with(i, &self.st, self.motion, |cx, s| {
+                            let place = s.page.hit(x, y);
+                            s.page.hover(cx, place)
+                        });
+                    }
+                }
+            }
+            Ev::Leave(h) => {
+                if let Some(i) = self.desk.index(h) {
+                    let _ = self.desk.with(i, &self.st, self.motion, |cx, s| s.page.hover(cx, None));
+                }
+            }
+            Ev::Press(h, Button::Left, sx, sy) => {
+                let Some(i) = self.desk.index(h) else { return };
+                let (x, y) = self.desk.local(i, sx, sy);
+                let page = &self.desk.panes[i].surface.page;
+                let hit = page.hit(x, y).and_then(|p| Some((p, page.spot(p)?.act.clone(), page.place(p)?)));
+                self.desk.hold = match hit {
+                    Some((_, Act::Slide(s), r)) => {
+                        let thick = r.h > 26.0;
+                        self.slide(&s, r, thick, x);
+                        Hold::Slide(h, s, r, thick)
+                    }
+                    Some((place, ..)) => Hold::Press(h, place),
+                    None => Hold::Move { win: h, from: (sx, sy), start: self.desk.panes[i].at },
+                };
+                win::capture(Some(h));
+            }
+            Ev::Release(h, Button::Left, sx, sy) => {
+                // Taken first: letting go of the pointer is reported as if it had been lost.
+                let hold = std::mem::take(&mut self.desk.hold);
+                win::capture(None);
+                let Some(i) = self.desk.index(h) else { return };
+                let (x, y) = self.desk.local(i, sx, sy);
+                match hold {
+                    Hold::Press(win, place) if win == h => {
+                        let page = &self.desk.panes[i].surface.page;
+                        // It counts only when let go where it went down.
+                        if page.hit(x, y) != Some(place) {
+                            return;
+                        }
+                        let (Some(act), Some(from), Some(ctx)) = (page.spot(place).map(|s| s.act.clone()), page.place(place), self.desk.ctx) else { return };
+                        self.act(act, At { monitor: ctx.monitor, slot: Slot::Sheet, from, x, y });
+                    }
+                    Hold::Slide(win, s, ..) if win == h => self.slide_end(&s),
+                    Hold::Move { win, from, start } if win == h && (sx - from.0).abs().max((sy - from.1).abs()) >= STILL => {
+                        let p = &self.desk.panes[i];
+                        let (k, at) = (p.kind, dragged(start, from, (sx, sy), p.size, self.desk.screen));
+                        self.set(|c| match k {
+                            DeskWidget::Calendar => c.widgets.calendar_at = Some(at),
+                            DeskWidget::Music => c.widgets.music_at = Some(at),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Ev::Wheel(h, turn, sx, sy) => {
+                let Some(i) = self.desk.index(h) else { return };
+                let at = self.desk.local(i, sx, sy);
+                let _ = self.desk.with(i, &self.st, self.motion, |cx, s| {
+                    let what = s.what.clone();
+                    s.page.scroll(cx, &what, Some(at), turn)
+                });
+            }
+            _ => {}
+        }
+    }
+    /// Something else took the pointer: nothing is kept of what it was doing.
+    pub fn desk_lost(&mut self) {
+        match std::mem::take(&mut self.desk.hold) {
+            Hold::Move { win, start, .. } => {
+                if let Some(i) = self.desk.index(win) {
+                    self.desk.put(i, start);
+                }
+            }
+            Hold::Slide(_, s, ..) => self.slide_end(&s),
+            _ => {}
+        }
+    }
+}
+
 /// The window that takes the clicks covers the card and nothing else.
 fn fit(p: &Pane, scale: f32) {
     let m = (MARGIN * scale).round() as i32;
@@ -189,6 +324,12 @@ fn fit(p: &Pane, scale: f32) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_dragged_widget_follows_the_pointer_and_stays_on_the_screen() {
+        let s = (0, 0, 2880, 1800);
+        assert_eq!(dragged([100, 100], (500, 500), (530, 460), (768, 900), s), [130, 60]);
+        assert_eq!(dragged([100, 100], (500, 500), (-900, 500), (768, 900), s), [0, 100]);
+    }
     #[test]
     fn only_those_switched_on_are_there_and_none_while_put_away() {
         let mut w = Widgets::default();

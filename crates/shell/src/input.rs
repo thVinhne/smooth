@@ -131,6 +131,12 @@ impl App {
     }
 
     pub fn input(&mut self, e: Ev) {
+        // The widgets on the desktop have windows of their own.
+        match e {
+            Ev::Move(h, ..) | Ev::Leave(h) | Ev::Press(h, ..) | Ev::Release(h, ..) | Ev::Wheel(h, ..) | Ev::Touch(h, ..) if self.desk.owns(h) => return self.desk_input(e),
+            Ev::Lost if !win::captured() => self.desk_lost(),
+            _ => {}
+        }
         match e {
             // The pointer has not moved then, only what is under it.
             Ev::Move(..) | Ev::Leave(_) if self.finger.is_some() => {}
@@ -912,7 +918,7 @@ impl App {
     fn leftward(&self, s: &Slide) -> bool {
         self.st.rtl && !matches!(s, Slide::Seek)
     }
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
+    pub(crate) fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
         let x = if self.leftward(s) { r.x + r.right() - x } else { x };
         let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
         self.slide_to(s, v.clamp(0.0, 1.0));
@@ -962,7 +968,7 @@ impl App {
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
-    fn slide_end(&mut self, s: &Slide) {
+    pub(crate) fn slide_end(&mut self, s: &Slide) {
         match (s, &self.st.track) {
             // A song is moved once, when the finger lifts.
             (Slide::Seek, Some(t)) => {
