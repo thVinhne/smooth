@@ -1095,7 +1095,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::Accent => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.

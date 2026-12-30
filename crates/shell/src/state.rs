@@ -189,6 +189,8 @@ pub enum Field {
     Words,
     /// The address of a search engine of one's own.
     Engine,
+    /// An accent colour of one's own, as `#rrggbb`.
+    Accent,
     Filter,
     /// The search in what was copied.
     Clips,

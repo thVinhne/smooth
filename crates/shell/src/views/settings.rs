@@ -606,6 +606,7 @@ fn look(l: &mut List) {
     );
     if own {
         accent(l);
+        l.field("HEX", "", Field::Accent, "#d2284a");
         l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
     }
     let font = Some(cfg.look.font.as_str()).filter(|f| !f.is_empty()).unwrap_or(tr("Like Windows"));

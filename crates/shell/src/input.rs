@@ -1424,6 +1424,12 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            // Taken as soon as it is whole. Half a code changes nothing.
+            Field::Accent => {
+                if let Some(c) = smooth_core::color::Color::parse(self.st.draft(f)) {
+                    self.set(|cfg| cfg.look.accent = c.hex());
+                }
+            }
             _ => {}
         }
     }

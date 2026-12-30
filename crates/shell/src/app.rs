@@ -425,6 +425,11 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 /// What a song is remembered by.
+/// What stands in the field for a colour of one's own: nothing while the accent comes from elsewhere.
+fn own_accent(accent: &str) -> String {
+    if accent.starts_with('#') { accent.into() } else { String::new() }
+}
+
 fn song_key(t: &media::Track) -> String {
     format!("{}\n{}", t.title, t.artist)
 }
@@ -2896,7 +2901,7 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::Accent, &own_accent(&c.look.accent))] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -3557,6 +3562,11 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        // A colour picked beside the field replaces what was typed into it.
+        if was.look.accent != now.look.accent && Color::parse(self.st.draft(Field::Accent)).map(Color::hex).as_deref() != Some(now.look.accent.as_str()) {
+            self.st.drafts.insert(Field::Accent, TextBox::new(&own_accent(&now.look.accent)));
+            self.dirty |= topic::EDIT;
+        }
         if was.widgets != now.widgets {
             self.sync_desk();
         }
